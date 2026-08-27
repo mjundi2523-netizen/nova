@@ -123,7 +123,7 @@ async function initialize() {
     chatSessions = bootstrap.chatSessions || [];
     activeChatSessionId = bootstrap.activeSessionId || session.chatSession?.id || null;
     populateAllModelControls();
-    renderSession(session);
+    renderSession(session, { forceTranscriptScroll: true });
   } catch (error) {
     renderError(error.message);
     updateStatus("ERROR", "Connection failed");
@@ -275,6 +275,8 @@ function setupConversationPresence() {
     }
   });
   elements.conversationLayer.addEventListener("focusout", () => activateConversation(6500));
+  elements.transcript.addEventListener("scroll", () => activateConversation(5000), { passive: true });
+  elements.transcript.addEventListener("keydown", handleTranscriptKeydown);
 }
 
 function activateConversation(delay = 12000) {
@@ -433,7 +435,7 @@ function applyChatSessionContext(context) {
   activeChatSessionId = context.activeSessionId || session.chatSession?.id || null;
   lastNovaReply = "";
   lastNovaSpeech = "";
-  renderSession(session);
+  renderSession(session, { forceTranscriptScroll: true });
 }
 
 async function resetSession() {
@@ -452,7 +454,7 @@ async function resetSession() {
   }
   lastNovaReply = "";
   lastNovaSpeech = "";
-  renderSession(session);
+  renderSession(session, { forceTranscriptScroll: true });
 }
 
 function populateAllModelControls() {
@@ -481,14 +483,14 @@ function populateEfforts(control, modelId, preferred) {
     : model.defaultReasoningEffort;
 }
 
-function renderSession(nextSession) {
+function renderSession(nextSession, { forceTranscriptScroll = false } = {}) {
   session = nextSession;
   elements.activeProject.textContent = session.activeProject;
   renderChatSessionControls();
   renderSettings(session);
   renderDesktopStatus(session.desktop);
   renderComputerStatus(session.computer);
-  renderTranscript(session.conversation);
+  renderTranscript(session.conversation, { forceScroll: forceTranscriptScroll });
   updateStatus(session.state, session.statusMessage);
 }
 
@@ -587,7 +589,7 @@ function renderDesktopStatus(desktop = {}) {
     (state === "unavailable" ? "Disabled" : browserConnection);
 }
 
-function renderTranscript(conversation) {
+function renderTranscript(conversation, { forceScroll = false } = {}) {
   if (!conversation.length) {
     elements.conversationLayer.classList.remove("has-conversation", "is-active");
     elements.transcript.innerHTML = `
@@ -597,6 +599,8 @@ function renderTranscript(conversation) {
       </article>`;
     return;
   }
+  const previousScrollTop = elements.transcript.scrollTop;
+  const shouldScrollToBottom = forceScroll || isTranscriptNearBottom();
   elements.transcript.replaceChildren(
     ...conversation.map((item) => createMessage(item)),
   );
@@ -607,7 +611,37 @@ function renderTranscript(conversation) {
     lastNovaReply = latestNova.text;
     lastNovaSpeech = latestNova.speechText || formatSpeechText(latestNova.text);
   }
+  if (shouldScrollToBottom) scrollTranscriptToBottom();
+  else elements.transcript.scrollTop = previousScrollTop;
+}
+
+function isTranscriptNearBottom(threshold = 40) {
+  const remaining = elements.transcript.scrollHeight
+    - elements.transcript.scrollTop
+    - elements.transcript.clientHeight;
+  return remaining <= threshold;
+}
+
+function scrollTranscriptToBottom() {
   elements.transcript.scrollTop = elements.transcript.scrollHeight;
+}
+
+function handleTranscriptKeydown(event) {
+  const pageDistance = Math.max(80, Math.round(elements.transcript.clientHeight * .85));
+  const movements = {
+    ArrowUp: -48,
+    ArrowDown: 48,
+    PageUp: -pageDistance,
+    PageDown: pageDistance,
+  };
+  if (event.key === "Home" || event.key === "End") {
+    event.preventDefault();
+    elements.transcript.scrollTop = event.key === "Home" ? 0 : elements.transcript.scrollHeight;
+    return;
+  }
+  if (!(event.key in movements)) return;
+  event.preventDefault();
+  elements.transcript.scrollTop += movements[event.key];
 }
 
 function createMessage(item) {
@@ -659,7 +693,7 @@ function appendOptimisticUserMessage(text) {
   );
   elements.conversationLayer.classList.add("has-conversation");
   activateConversation();
-  elements.transcript.scrollTop = elements.transcript.scrollHeight;
+  scrollTranscriptToBottom();
 }
 
 function appendTypingIndicator() {
@@ -688,7 +722,7 @@ function appendTypingIndicator() {
   bubble.append(dots);
   article.append(label, bubble);
   elements.transcript.append(article);
-  elements.transcript.scrollTop = elements.transcript.scrollHeight;
+  scrollTranscriptToBottom();
 }
 
 function removeTypingIndicator() {
@@ -707,7 +741,7 @@ function renderError(message) {
   elements.transcript.append(article);
   elements.conversationLayer.classList.add("has-conversation");
   activateConversation(16000);
-  elements.transcript.scrollTop = elements.transcript.scrollHeight;
+  scrollTranscriptToBottom();
 }
 
 function updateStatus(state, message) {

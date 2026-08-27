@@ -297,13 +297,31 @@ body.hud-open .orb-stage { transform: translate3d(0, -8vh, 0) scale(.95); filter
   gap: 8px;
   max-height: 27vh;
   margin: 0 auto 10px;
-  overflow: auto;
-  scrollbar-width: none;
+  padding: 0 5px 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  pointer-events: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(112,216,255,.28) transparent;
   opacity: 0;
   transform: translateY(8px);
   transition: opacity 700ms ease, transform 700ms var(--ease-cinematic), filter 700ms ease;
 }
-.transcript::-webkit-scrollbar { display: none; }
+.transcript::-webkit-scrollbar { width: 6px; }
+.transcript::-webkit-scrollbar-track { background: transparent; }
+.transcript::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(112,216,255,.24);
+}
+.transcript:hover::-webkit-scrollbar-thumb,
+.transcript:focus-visible::-webkit-scrollbar-thumb { background: rgba(112,216,255,.46); }
+.transcript:focus-visible {
+  outline: 1px solid rgba(112,216,255,.2);
+  outline-offset: 4px;
+}
 .conversation-layer.is-active .transcript { opacity: 1; transform: translateY(0); }
 .conversation-layer.has-conversation:not(.is-active) .transcript { opacity: .12; filter: blur(.45px); }
 .message {
@@ -313,7 +331,6 @@ body.hud-open .orb-stage { transform: translate3d(0, -8vh, 0) scale(.95); filter
   opacity: .82;
   animation: message-arrive 420ms var(--ease-cinematic) both;
 }
-.message:not(:nth-last-child(-n + 2)) { display: none; }
 .message.user-message { grid-template-columns: minmax(0, 1fr) 50px; }
 .message.user-message .message-label { order: 2; text-align: right; color: rgba(112,216,255,.78); }
 .message.user-message .message-body { order: 1; margin-left: auto; background: rgba(9, 32, 56, .54); }

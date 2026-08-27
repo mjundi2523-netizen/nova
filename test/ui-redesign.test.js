@@ -16,6 +16,7 @@ test("orb-first UI keeps the runtime HUD hidden by default", async () => {
   assert.match(html, /id="chatSessionSelect"/u);
   assert.match(html, /id="newSessionButton"/u);
   assert.match(html, /id="deleteSessionButton"/u);
+  assert.match(html, /id="transcript"[^>]+role="log"[^>]+tabindex="0"/u);
   assert.match(html, /id="overrideToggle"/u);
   assert.match(html, /id="voiceSelect"/u);
   assert.match(html, /id="voiceProvider"/u);
@@ -42,6 +43,14 @@ test("HUD interaction includes proximity, delayed hide, focus retention, and tou
   assert.match(source, /selectChatSession/u);
   assert.match(source, /deleteChatSession/u);
   assert.match(styles, /\.chat-session-bar/u);
+  assert.match(styles, /\.transcript[\s\S]+overflow-y: auto/u);
+  assert.match(styles, /scrollbar-width: thin/u);
+  assert.match(styles, /pointer-events: auto/u);
+  assert.doesNotMatch(styles, /message:not\(:nth-last-child/u);
+  assert.match(source, /isTranscriptNearBottom/u);
+  assert.match(source, /forceTranscriptScroll/u);
+  assert.match(source, /handleTranscriptKeydown/u);
+  assert.match(source, /PageUp: -pageDistance/u);
 });
 
 test("orb renderer uses a dense clustered neural topology", async () => {

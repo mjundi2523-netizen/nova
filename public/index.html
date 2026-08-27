@@ -56,7 +56,7 @@
           <button class="session-action new-session-button" id="newSessionButton" type="button" aria-label="Create new chat session"><span aria-hidden="true">＋</span> New</button>
           <button class="session-action delete-session-button" id="deleteSessionButton" type="button" aria-label="Delete current chat session" title="Delete current chat"><span aria-hidden="true">×</span></button>
         </nav>
-        <div class="transcript" id="transcript" aria-live="polite">
+        <div class="transcript" id="transcript" role="log" aria-live="polite" aria-relevant="additions text" aria-label="Chat messages" tabindex="0">
           <article class="message nova-message intro-message">
             <div class="message-label">Nova</div>
             <div class="message-body"><p>Siap. Mau ngobrol dulu, atau suruh Coder cek project?</p></div>
