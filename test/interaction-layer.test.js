@@ -156,6 +156,41 @@ test("Conversation remains available when the dedicated Desktop Agent fails", as
   }
 });
 
+test("Interaction Layer sends visual multi-step goals to Computer Controller while preserving the desktop fast path", async () => {
+  const session = new NovaSession(config);
+  let coreCalled = false;
+  const calls = [];
+  const layer = new InteractionLayer({
+    core: { async handleInput() { coreCalled = true; } },
+    session,
+    sessionId: "chat-vision",
+    desktopControl: { async handleInput() { return null; } },
+    desktopAgent: {
+      async interpret() {
+        return {
+          route: "invoke-computer",
+          request: null,
+          computerGoal: "Tutup popup yang ada di layar.",
+          reply: "",
+          metadata: { model: "luna" },
+        };
+      },
+    },
+    computerController: {
+      async handlePendingInput() { return null; },
+      async start(input) {
+        calls.push(input);
+        return { action: "invoke-computer", reply: "Udah.", session: session.snapshot() };
+      },
+    },
+  });
+  const result = await layer.handleInput({ text: "Tutup popup yang ada di layar." });
+  assert.equal(result.action, "invoke-computer");
+  assert.equal(calls[0].sessionId, "chat-vision");
+  assert.equal(calls[0].goal, "Tutup popup yang ada di layar.");
+  assert.equal(coreCalled, false);
+});
+
 test("manual and spoken mode controls update session state", async () => {
   const { layer, session } = createLayer(async () => assert.fail("mode command should not reach core"));
 

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -61,6 +61,8 @@ export class CodexProvider {
         name: model.display_name,
         description: model.description,
         defaultReasoningEffort: model.default_reasoning_level,
+        inputModalities: [...(model.input_modalities ?? ["text"])],
+        supportsOriginalImageDetail: model.supports_image_detail_original === true,
         reasoningEfforts: (model.supported_reasoning_levels ?? []).map(
           (level) => level.effort,
         ),
@@ -84,9 +86,27 @@ export class CodexProvider {
     return execution;
   }
 
-  async executeStructured(run, { onEvent } = {}) {
+  async executeStructured(run, { onEvent, signal } = {}) {
+    return this.executeStructuredRun(run, { onEvent, signal, images: [] });
+  }
+
+  async executeStructuredWithImages(run, { onEvent, signal } = {}) {
+    if (!Array.isArray(run.images) || run.images.length === 0) {
+      throw new CodexBridgeError("Computer Agent image execution requires at least one image.");
+    }
+    const images = await validateImagePaths(run.images);
+    return this.executeStructuredRun(run, { onEvent, signal, images });
+  }
+
+  async executeStructuredRun(run, { onEvent, signal, images }) {
     const models = await this.listModels();
     validateModelSelection(models, run.model, run.reasoningEffort);
+    const selectedModel = models.find((model) => model.id === run.model);
+    if (images.length > 0 && !selectedModel.inputModalities?.includes("image")) {
+      throw new CodexBridgeError(`Model "${run.model}" does not accept image input.`, {
+        inputModalities: selectedModel.inputModalities || [],
+      });
+    }
 
     const tempDirectory = await mkdtemp(path.join(os.tmpdir(), "nova-codex-"));
     const outputPath = path.join(tempDirectory, "result.json");
@@ -97,6 +117,7 @@ export class CodexProvider {
       sandbox: run.sandbox,
       schemaPath: run.schemaPath,
       outputPath,
+      images,
     });
     const launch = createLaunch(this.command, codexArguments);
     const startedAt = Date.now();
@@ -105,9 +126,10 @@ export class CodexProvider {
       const processResult = await this.runner(launch.command, launch.args, {
         cwd: run.projectPath,
         input: run.prompt,
-        timeoutMs: this.timeoutMs,
+        timeoutMs: run.timeoutMs || this.timeoutMs,
         maxOutputBytes: this.maxOutputBytes,
         windowsHide: true,
+        signal,
       });
       const events = parseJsonLines(processResult.stdout);
       for (const event of events) {
@@ -181,10 +203,12 @@ export function buildCodexArguments({
   sandbox,
   schemaPath = resultSchemaPath,
   outputPath,
+  images = [],
 }) {
   assertSafeIdentifier(model, "model");
   assertSafeIdentifier(reasoningEffort, "reasoningEffort");
 
+  const imageArguments = images.flatMap((imagePath) => ["--image", imagePath]);
   return [
     "exec",
     "--cd",
@@ -202,8 +226,29 @@ export function buildCodexArguments({
     "--color",
     "never",
     "--json",
+    ...imageArguments,
     "-",
   ];
+}
+
+async function validateImagePaths(images) {
+  if (images.length > 4) {
+    throw new CodexBridgeError("A Computer Agent step may attach at most four images.");
+  }
+  const result = [];
+  for (const input of images) {
+    if (typeof input !== "string" || !path.isAbsolute(input)) {
+      throw new CodexBridgeError("Codex image paths must be absolute local paths.");
+    }
+    if (!new Set([".png", ".jpg", ".jpeg", ".webp"]).has(path.extname(input).toLowerCase())) {
+      throw new CodexBridgeError(`Unsupported Codex image type: ${path.extname(input) || "none"}`);
+    }
+    await access(input).catch(() => {
+      throw new CodexBridgeError("Codex image input does not exist.");
+    });
+    result.push(path.resolve(input));
+  }
+  return result;
 }
 
 export function buildCoderPrompt(task) {
@@ -308,6 +353,7 @@ export function runProcess(command, args, options = {}) {
     timeoutMs = 600_000,
     maxOutputBytes = 10 * 1024 * 1024,
     windowsHide = true,
+    signal,
   } = options;
 
   return new Promise((resolve, reject) => {
@@ -316,6 +362,7 @@ export function runProcess(command, args, options = {}) {
       env: process.env,
       shell: false,
       windowsHide,
+      signal,
       stdio: ["pipe", "pipe", "pipe"],
     });
     let stdout = "";

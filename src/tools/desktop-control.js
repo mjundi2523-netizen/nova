@@ -6,9 +6,13 @@ import { FilesystemTool } from "./filesystem.js";
 import { parseDesktopIntent, isConfirmationCancellation, normalizeConfirmation } from "./intent.js";
 import { KeyboardTool, WindowsInput } from "./keyboard.js";
 import { MediaTool } from "./media.js";
+import { MouseTool } from "./mouse.js";
+import { ProcessTool } from "./process.js";
 import { DesktopToolError, DesktopToolRouter } from "./router.js";
+import { ScreenTool } from "./screen.js";
 import { TerminalTool } from "./terminal.js";
 import { SystemTool } from "./system.js";
+import { UiAutomationTool } from "./ui-automation.js";
 import { WindowsTool } from "./windows.js";
 
 export class DesktopControl {
@@ -18,12 +22,14 @@ export class DesktopControl {
     websites = {},
     applicationAliases = ["notepad", "chrome", "vscode", "calculator"],
     applicationResolver = null,
+    tools = {},
   }) {
     this.router = router;
     this.activeProjectPath = activeProjectPath;
     this.websites = websites;
     this.applicationAliases = applicationAliases;
     this.applicationResolver = applicationResolver;
+    this.tools = tools;
   }
 
   snapshot() {
@@ -183,6 +189,7 @@ export function createDesktopControl(config, options = {}) {
   const applications = options.applications || new ApplicationsTool({
     aliases: config.desktop.applications,
   });
+  const screen = options.screen || new ScreenTool(config.computer?.screenshots || {});
   const adapters = options.adapters || {
     applications,
     browser: new BrowserTool(),
@@ -193,6 +200,10 @@ export function createDesktopControl(config, options = {}) {
     terminal: new TerminalTool({ filesystem }),
     media: new MediaTool({ input }),
     system: new SystemTool(),
+    screen,
+    mouse: new MouseTool(),
+    uia: new UiAutomationTool(),
+    process: new ProcessTool(),
   };
   const auditLog = options.auditLog || new DesktopAuditLog({
     filePath: config.desktop.auditLogPath,
@@ -211,6 +222,7 @@ export function createDesktopControl(config, options = {}) {
     ],
     applicationResolver: options.applicationResolver ||
       (options.adapters ? null : applications),
+    tools: adapters,
   });
 }
 
@@ -259,7 +271,7 @@ function failureReply(error, request) {
   if (error.code === "window_focus_denied") return "Windows belum ngasih izin buat memindahkan fokus ke window itu.";
   if (error.code === "path_not_found") return "Path itu nggak ketemu.";
   if (error.code === "action_unavailable" && request.permission === "destructive") {
-    return "Gue tetap nggak hapus apa pun. Operasi delete memang sengaja belum tersedia di Desktop Control v0.2.";
+    return "Gue tetap nggak hapus apa pun. Operasi delete memang sengaja belum tersedia di Desktop Control.";
   }
   return `Gue belum bisa menjalankan aksi desktop itu: ${error.message}`;
 }

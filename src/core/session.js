@@ -5,6 +5,7 @@ export const NOVA_STATES = Object.freeze({
   DESKTOP_WORKING: "DESKTOP_WORKING",
   WAITING_FOR_USER: "WAITING_FOR_USER",
   CODER_WORKING: "CODER_WORKING",
+  COMPUTER_WORKING: "COMPUTER_WORKING",
   SPEAKING: "SPEAKING",
   ERROR: "ERROR",
 });
@@ -21,6 +22,10 @@ export class NovaSession {
     this.lastCodingResult = null;
     this.pendingProposal = null;
     this.pendingDesktopConfirmation = null;
+    this.pendingComputerTask = null;
+    this.lastComputerGoal = null;
+    this.lastComputerResult = null;
+    this.lastComputerActions = [];
     this.pendingCoderOverride = null;
     this.interactionMode = "auto";
     this.lastResolvedMode = "conversation";
@@ -66,7 +71,10 @@ export class NovaSession {
   }
 
   resetAgentSettings(agent) {
-    const source = this.config[agent];
+    const source = agent === "computer" ? {
+      defaultModel: this.config.computer.agent.model,
+      defaultReasoningEffort: this.config.computer.agent.reasoningEffort,
+    } : this.config[agent];
     this.settings[agent] = {
       model: source.defaultModel,
       reasoningEffort: source.defaultReasoningEffort,
@@ -102,6 +110,22 @@ export class NovaSession {
     this.pendingDesktopConfirmation = null;
   }
 
+  setPendingComputerTask(task) {
+    this.pendingComputerTask = {
+      type: task.type,
+      taskId: task.taskId,
+      ...(task.request ? {
+        request: { ...task.request },
+        phrase: task.phrase,
+      } : {}),
+      createdAt: new Date().toISOString(),
+    };
+  }
+
+  clearPendingComputerTask() {
+    this.pendingComputerTask = null;
+  }
+
   setInteractionMode(mode) {
     if (!INTERACTION_MODES.has(mode)) {
       throw new TypeError(`Unknown interaction mode: ${mode}`);
@@ -125,6 +149,10 @@ export class NovaSession {
     this.lastCodingResult = null;
     this.pendingProposal = null;
     this.pendingDesktopConfirmation = null;
+    this.pendingComputerTask = null;
+    this.lastComputerGoal = null;
+    this.lastComputerResult = null;
+    this.lastComputerActions = [];
     this.pendingCoderOverride = null;
     this.setState(NOVA_STATES.IDLE, "Ready");
   }
@@ -142,6 +170,7 @@ export class NovaSession {
       settings: {
         nova: { ...this.settings.nova },
         coder: { ...this.settings.coder },
+        computer: { ...this.settings.computer },
       },
       pendingCoderOverride: this.pendingCoderOverride
         ? { ...this.pendingCoderOverride }
@@ -154,9 +183,22 @@ export class NovaSession {
             phrase: this.pendingDesktopConfirmation.phrase,
           }
         : null,
+      pendingComputerTask: this.pendingComputerTask
+        ? {
+            type: this.pendingComputerTask.type,
+            taskId: this.pendingComputerTask.taskId,
+            permission: this.pendingComputerTask.request?.permission || null,
+            tool: this.pendingComputerTask.request?.tool || null,
+            action: this.pendingComputerTask.request?.action || null,
+            phrase: this.pendingComputerTask.phrase || null,
+          }
+        : null,
       conversation: this.conversation.map((item) => ({ ...item })),
       lastCodingTask: this.lastCodingTask,
       lastCodingResult: this.lastCodingResult,
+      lastComputerGoal: this.lastComputerGoal,
+      lastComputerResult: this.lastComputerResult,
+      lastComputerActions: this.lastComputerActions.map((item) => ({ ...item })),
     };
   }
 }
@@ -171,6 +213,11 @@ function initialSettings(config) {
     coder: {
       model: config.coder.defaultModel,
       reasoningEffort: config.coder.defaultReasoningEffort,
+      mode: "Default",
+    },
+    computer: {
+      model: config.computer?.agent?.model || "gpt-5.6-terra",
+      reasoningEffort: config.computer?.agent?.reasoningEffort || "medium",
       mode: "Default",
     },
   };

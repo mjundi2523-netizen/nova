@@ -25,10 +25,18 @@ const HOTKEY_KEYS = new Set([
   "LEFT",
   "RIGHT",
   "F4",
+  "F1", "F2", "F3", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
   "A",
   "C",
+  "F",
+  "L",
+  "N",
+  "P",
+  "R",
   "S",
+  "T",
   "V",
+  "W",
   "X",
   "Y",
   "Z",
@@ -99,6 +107,66 @@ const ACTIONS = new Map([
     permission: DESKTOP_PERMISSIONS.DESTRUCTIVE,
     fields: {},
   }],
+  ["screen.capture_desktop", safeAction()],
+  ["screen.capture_active_window", safeAction()],
+  ["screen.get_display_info", safeAction()],
+  ["screen.get_cursor_position", safeAction()],
+  ["mouse.get_position", safeAction()],
+  ["mouse.move_absolute", {
+    permission: DESKTOP_PERMISSIONS.SAFE,
+    fields: { x: requiredCoordinate, y: requiredCoordinate },
+  }],
+  ["mouse.move_relative", {
+    permission: DESKTOP_PERMISSIONS.SAFE,
+    fields: { dx: requiredOffset, dy: requiredOffset },
+  }],
+  ["mouse.click", {
+    permission: DESKTOP_PERMISSIONS.SAFE,
+    fields: { button: optionalMouseButton },
+  }],
+  ["mouse.double_click", {
+    permission: DESKTOP_PERMISSIONS.SAFE,
+    fields: { button: optionalMouseButton },
+  }],
+  ["mouse.right_click", safeAction()],
+  ["mouse.middle_click", safeAction()],
+  ["mouse.scroll", {
+    permission: DESKTOP_PERMISSIONS.SAFE,
+    fields: { delta: requiredScrollDelta },
+  }],
+  ["mouse.drag", {
+    permission: DESKTOP_PERMISSIONS.SAFE,
+    fields: {
+      x: requiredCoordinate,
+      y: requiredCoordinate,
+      toX: requiredCoordinate,
+      toY: requiredCoordinate,
+      button: optionalMouseButton,
+      durationMs: optionalDuration,
+    },
+  }],
+  ["uia.inspect_active_window", {
+    permission: DESKTOP_PERMISSIONS.SAFE,
+    fields: { maxResults: optionalResultLimit },
+  }],
+  ["uia.find", uiaAction(DESKTOP_PERMISSIONS.SAFE)],
+  ["uia.focus", uiaAction(DESKTOP_PERMISSIONS.SAFE)],
+  ["uia.invoke", uiaAction(DESKTOP_PERMISSIONS.SAFE)],
+  ["uia.set_value", uiaAction(DESKTOP_PERMISSIONS.WRITE, {
+    value: requiredText,
+  })],
+  ["uia.select", uiaAction(DESKTOP_PERMISSIONS.SAFE)],
+  ["system.get_info", safeAction()],
+  ["system.get_resource_usage", safeAction()],
+  ["process.list", {
+    permission: DESKTOP_PERMISSIONS.SAFE,
+    fields: { limit: optionalProcessLimit },
+  }],
+  ["process.get", {
+    permission: DESKTOP_PERMISSIONS.SAFE,
+    fields: { id: optionalProcessId, name: optionalProcessName },
+    validate: requireProcessSelector,
+  }],
 ]);
 
 export class DesktopToolError extends Error {
@@ -144,7 +212,7 @@ export class DesktopToolRouter {
     }
     if (definition.unavailable) {
       throw new DesktopToolError(
-        `${normalized.tool}.${normalized.action} is intentionally unavailable in Desktop Control v0.2.`,
+        `${normalized.tool}.${normalized.action} is intentionally unavailable in Desktop Control.`,
         { code: "action_unavailable", statusCode: 501 },
       );
     }
@@ -246,6 +314,7 @@ export function validateDesktopRequest(request) {
     const value = validator(request[field], field);
     if (value !== undefined) normalized[field] = value;
   }
+  definition.validate?.(normalized);
   return normalized;
 }
 
@@ -277,6 +346,28 @@ export function describeDesktopAction(request, { progressive = false } = {}) {
     delete: "Deleting path",
     shutdown: "Shutting down PC",
     restart: "Restarting PC",
+    capture_desktop: "Capturing desktop",
+    capture_active_window: "Capturing active window",
+    get_display_info: "Reading displays",
+    get_cursor_position: "Reading cursor",
+    get_position: "Reading cursor",
+    move_absolute: "Moving cursor",
+    move_relative: "Moving cursor",
+    click: "Clicking",
+    double_click: "Double-clicking",
+    right_click: "Right-clicking",
+    middle_click: "Middle-clicking",
+    scroll: "Scrolling",
+    drag: "Dragging",
+    inspect_active_window: "Inspecting active window",
+    find: "Finding UI control",
+    invoke: "Invoking UI control",
+    set_value: "Editing UI value",
+    select: "Selecting UI control",
+    get_info: "Reading system info",
+    get_resource_usage: "Reading resource usage",
+    list: "Listing processes",
+    get: "Reading process",
   } : {
     open: "Opened",
     open_url: "Opened",
@@ -304,13 +395,37 @@ export function describeDesktopAction(request, { progressive = false } = {}) {
     delete: "Deleted path",
     shutdown: "Shut down PC",
     restart: "Restarted PC",
+    capture_desktop: "Captured desktop",
+    capture_active_window: "Captured active window",
+    get_display_info: "Read displays",
+    get_cursor_position: "Read cursor",
+    get_position: "Read cursor",
+    move_absolute: "Moved cursor",
+    move_relative: "Moved cursor",
+    click: "Clicked",
+    double_click: "Double-clicked",
+    right_click: "Right-clicked",
+    middle_click: "Middle-clicked",
+    scroll: "Scrolled",
+    drag: "Dragged",
+    inspect_active_window: "Inspected active window",
+    find: "Found UI control",
+    invoke: "Invoked UI control",
+    set_value: "Edited UI value",
+    select: "Selected UI control",
+    get_info: "Read system info",
+    get_resource_usage: "Read resource usage",
+    list: "Listed processes",
+    get: "Read process",
   };
   const detail = request.target ||
     (request.url ? new URL(request.url).hostname : null) ||
     (request.keys ? request.keys.join("+") : null) ||
     (request.level !== undefined ? `${request.level}%` : null) ||
     request.path || null;
-  return [verb[request.action] || request.action, detail].filter(Boolean).join(" ");
+  const selector = request.name || request.automationId || request.controlType ||
+    (request.x !== undefined && request.y !== undefined ? `${request.x},${request.y}` : null);
+  return [verb[request.action] || request.action, detail || selector].filter(Boolean).join(" ");
 }
 
 function safeAction() {
@@ -328,6 +443,21 @@ function pathAction() {
   return {
     permission: DESKTOP_PERMISSIONS.SAFE,
     fields: { path: requiredPath },
+  };
+}
+
+function uiaAction(permission, extraFields = {}) {
+  return {
+    permission,
+    fields: {
+      name: optionalSelectorText,
+      automationId: optionalSelectorText,
+      controlType: optionalControlType,
+      match: optionalMatchMode,
+      maxResults: optionalResultLimit,
+      ...extraFields,
+    },
+    validate: requireUiaSelector,
   };
 }
 
@@ -374,6 +504,114 @@ function requiredPercentage(value, field) {
     throw new DesktopToolError(`${field} must be an integer from 0 through 100.`);
   }
   return value;
+}
+
+function requiredCoordinate(value, field) {
+  if (!Number.isInteger(value) || value < -100_000 || value > 100_000) {
+    throw new DesktopToolError(`${field} must be an integer desktop coordinate.`);
+  }
+  return value;
+}
+
+function requiredOffset(value, field) {
+  if (!Number.isInteger(value) || value < -20_000 || value > 20_000) {
+    throw new DesktopToolError(`${field} must be an integer from -20000 through 20000.`);
+  }
+  return value;
+}
+
+function requiredScrollDelta(value, field) {
+  if (!Number.isInteger(value) || value === 0 || value < -12_000 || value > 12_000) {
+    throw new DesktopToolError(`${field} must be a non-zero integer from -12000 through 12000.`);
+  }
+  return value;
+}
+
+function optionalMouseButton(value, field) {
+  if (value === undefined || value === null || value === "") return undefined;
+  const button = requiredString(value, field, 12).toLowerCase();
+  if (!["left", "right", "middle"].includes(button)) {
+    throw new DesktopToolError(`${field} must be left, right, or middle.`);
+  }
+  return button;
+}
+
+function optionalDuration(value, field) {
+  if (value === undefined || value === null) return undefined;
+  if (!Number.isInteger(value) || value < 50 || value > 5_000) {
+    throw new DesktopToolError(`${field} must be an integer from 50 through 5000.`);
+  }
+  return value;
+}
+
+function optionalSelectorText(value, field) {
+  if (value === undefined || value === null || value === "") return undefined;
+  const text = requiredString(value, field, 240);
+  if (/\p{Cc}/u.test(text)) throw new DesktopToolError(`${field} contains control characters.`);
+  return text;
+}
+
+function optionalControlType(value, field) {
+  if (value === undefined || value === null || value === "") return undefined;
+  const type = requiredString(value, field, 40);
+  if (!/^[A-Za-z][A-Za-z0-9]*$/u.test(type)) {
+    throw new DesktopToolError(`${field} contains unsupported characters.`);
+  }
+  return type;
+}
+
+function optionalMatchMode(value, field) {
+  if (value === undefined || value === null || value === "") return undefined;
+  const mode = requiredString(value, field, 12).toLowerCase();
+  if (!["exact", "contains"].includes(mode)) {
+    throw new DesktopToolError(`${field} must be exact or contains.`);
+  }
+  return mode;
+}
+
+function optionalResultLimit(value, field) {
+  if (value === undefined || value === null) return undefined;
+  if (!Number.isInteger(value) || value < 1 || value > 100) {
+    throw new DesktopToolError(`${field} must be an integer from 1 through 100.`);
+  }
+  return value;
+}
+
+function optionalProcessLimit(value, field) {
+  if (value === undefined || value === null) return undefined;
+  if (!Number.isInteger(value) || value < 1 || value > 200) {
+    throw new DesktopToolError(`${field} must be an integer from 1 through 200.`);
+  }
+  return value;
+}
+
+function optionalProcessId(value, field) {
+  if (value === undefined || value === null) return undefined;
+  if (!Number.isInteger(value) || value < 1) {
+    throw new DesktopToolError(`${field} must be a positive integer.`);
+  }
+  return value;
+}
+
+function optionalProcessName(value, field) {
+  if (value === undefined || value === null || value === "") return undefined;
+  const name = requiredString(value, field, 160);
+  if (!/^[\p{L}\p{N}._ -]+$/u.test(name)) {
+    throw new DesktopToolError(`${field} contains unsupported characters.`);
+  }
+  return name;
+}
+
+function requireUiaSelector(request) {
+  if (!request.name && !request.automationId && !request.controlType) {
+    throw new DesktopToolError("UI Automation actions require a name, automationId, or controlType selector.");
+  }
+}
+
+function requireProcessSelector(request) {
+  if ((request.id === undefined) === (request.name === undefined)) {
+    throw new DesktopToolError("process.get requires exactly one of id or name.");
+  }
 }
 
 function requiredUrl(value, field) {

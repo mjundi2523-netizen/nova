@@ -111,6 +111,11 @@ export function createNovaServer({
         return sendJson(response, 200, await handler.handleInput(body));
       }
 
+      if (request.method === "POST" && url.pathname === "/api/computer/cancel") {
+        requireSessionManager(sessionManager);
+        return sendJson(response, 200, await sessionManager.cancelComputerTask());
+      }
+
       if (request.method === "PUT" && url.pathname === "/api/interaction-mode") {
         if (!sessionManager && !interactionLayer) {
           const error = new Error("Interaction mode controls are unavailable.");
@@ -172,7 +177,7 @@ export async function startServer({ configPath = defaultConfigPath } = {}) {
 
   const address = server.address();
   const url = `http://${runtime.config.server.host}:${address.port}`;
-  process.stdout.write(`Nova v0.2 running at ${url}\n`);
+  process.stdout.write(`Nova v0.3 running at ${url}\n`);
   return { ...runtime, server, url };
 }
 

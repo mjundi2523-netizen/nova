@@ -11,6 +11,7 @@ export class ChatSessionManager {
     codingAgent,
     desktopControl = null,
     desktopAgent = null,
+    computerController = null,
     createId = () => crypto.randomUUID(),
     now = () => new Date().toISOString(),
   }) {
@@ -19,6 +20,7 @@ export class ChatSessionManager {
     this.codingAgent = codingAgent;
     this.desktopControl = desktopControl;
     this.desktopAgent = desktopAgent;
+    this.computerController = computerController;
     this.createId = createId;
     this.now = now;
     this.records = new Map();
@@ -97,7 +99,7 @@ export class ChatSessionManager {
   }
 
   async handleInput(input) {
-    this.assertIdle();
+    this.assertIdle({ allowComputerTask: true });
     this.busy = true;
     const record = this.activeRecord;
     try {
@@ -116,6 +118,22 @@ export class ChatSessionManager {
     } finally {
       this.busy = false;
     }
+  }
+
+  async cancelComputerTask() {
+    if (!this.computerController) {
+      const error = new Error("Computer Agent is unavailable.");
+      error.statusCode = 501;
+      throw error;
+    }
+    const record = this.activeRecord;
+    const result = await this.computerController.cancel(record.id);
+    return {
+      ...result,
+      session: this.decorateSnapshot(record.session.snapshot(), record),
+      chatSessions: this.listSessions(),
+      activeSessionId: record.id,
+    };
   }
 
   async updateSettings(input) {
@@ -166,6 +184,8 @@ export class ChatSessionManager {
       session,
       desktopControl: this.desktopControl,
       desktopAgent: this.desktopAgent,
+      computerController: this.computerController,
+      sessionId: id,
     });
     const normalizedTitle = normalizeTitle(title);
     const record = {
@@ -201,6 +221,16 @@ export class ChatSessionManager {
         lastAction: null,
         updatedAt: null,
       },
+      computer: this.computerController?.snapshot(record.id) || {
+        state: "unavailable",
+        step: 0,
+        maxSteps: 0,
+        action: null,
+        lastAction: null,
+        goal: null,
+        taskId: null,
+        updatedAt: null,
+      },
       chatSession: {
         id: record.id,
         title: record.title,
@@ -214,8 +244,9 @@ export class ChatSessionManager {
     record.updatedAt = this.now();
   }
 
-  assertIdle() {
-    if (!this.busy) return;
+  assertIdle({ allowComputerTask = false } = {}) {
+    const computerActive = this.computerController?.isActive(this.activeSessionId) === true;
+    if (!this.busy && (allowComputerTask || !computerActive)) return;
     const error = new Error("Nova is already handling another message.");
     error.statusCode = 409;
     throw error;

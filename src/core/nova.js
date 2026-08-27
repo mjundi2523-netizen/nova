@@ -31,6 +31,17 @@ export class NovaCore {
       this.session.settings.coder.model,
       this.session.settings.coder.reasoningEffort,
     );
+    if (this.config.computer?.enabled) {
+      validateModelSelection(
+        models,
+        this.session.settings.computer.model,
+        this.session.settings.computer.reasoningEffort,
+      );
+      const computerModel = models.find((model) => model.id === this.session.settings.computer.model);
+      if (!computerModel?.inputModalities?.includes("image")) {
+        throw new Error(`Computer Agent model ${this.session.settings.computer.model} does not support image input.`);
+      }
+    }
     return { models, session: this.session.snapshot() };
   }
 
@@ -163,6 +174,14 @@ export class NovaCore {
       reasoningEffort: reasoningEffort || current.reasoningEffort,
     });
     validateModelSelection(models, next.model, next.reasoningEffort);
+    if (agent === "computer") {
+      const selected = models.find((model) => model.id === next.model);
+      if (!selected?.inputModalities?.includes("image")) {
+        const error = new TypeError(`Computer Agent model ${next.model} does not support image input.`);
+        error.statusCode = 400;
+        throw error;
+      }
+    }
     this.session.setAgentSettings(agent, next);
     return this.session.snapshot();
   }

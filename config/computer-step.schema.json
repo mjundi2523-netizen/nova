@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "status": { "type": "string", "enum": ["act", "done", "needs-user", "blocked"] },
+    "toolRequest": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "tool": { "type": "string", "enum": ["applications", "browser", "keyboard", "clipboard", "windows", "filesystem", "terminal", "media", "system", "screen", "mouse", "uia", "process"] },
+            "action": { "type": "string", "enum": ["open", "open_url", "type_text", "hotkey", "copy_text", "set_clipboard", "read_clipboard", "focus", "minimize", "maximize", "restore", "close", "volume_up", "volume_down", "set_volume", "mute", "play_pause", "next", "previous", "open_folder", "open_file", "exists", "list_folder", "delete", "shutdown", "restart", "get_info", "get_resource_usage", "list", "get", "get_position", "move_absolute", "move_relative", "click", "double_click", "right_click", "middle_click", "scroll", "drag", "inspect_active_window", "find", "invoke", "set_value", "select"] },
+            "permission": { "type": "string", "enum": ["safe", "write", "privileged", "destructive"] },
+            "target": { "type": ["string", "null"] },
+            "path": { "type": ["string", "null"] },
+            "url": { "type": ["string", "null"] },
+            "text": { "type": ["string", "null"] },
+            "keys": { "anyOf": [{ "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 4 }, { "type": "null" }] },
+            "level": { "type": ["integer", "null"] },
+            "x": { "type": ["integer", "null"] },
+            "y": { "type": ["integer", "null"] },
+            "dx": { "type": ["integer", "null"] },
+            "dy": { "type": ["integer", "null"] },
+            "toX": { "type": ["integer", "null"] },
+            "toY": { "type": ["integer", "null"] },
+            "button": { "type": ["string", "null"] },
+            "delta": { "type": ["integer", "null"] },
+            "durationMs": { "type": ["integer", "null"] },
+            "name": { "type": ["string", "null"] },
+            "automationId": { "type": ["string", "null"] },
+            "controlType": { "type": ["string", "null"] },
+            "match": { "type": ["string", "null"] },
+            "maxResults": { "type": ["integer", "null"] },
+            "value": { "type": ["string", "null"] },
+            "id": { "type": ["integer", "null"] },
+            "limit": { "type": ["integer", "null"] }
+          },
+          "required": ["tool", "action", "permission", "target", "path", "url", "text", "keys", "level", "x", "y", "dx", "dy", "toX", "toY", "button", "delta", "durationMs", "name", "automationId", "controlType", "match", "maxResults", "value", "id", "limit"],
+          "additionalProperties": false
+        },
+        { "type": "null" }
+      ]
+    },
+    "expectedObservation": { "type": ["string", "null"] },
+    "message": { "type": "string" }
+  },
+  "required": ["status", "toolRequest", "expectedObservation", "message"],
+  "additionalProperties": false
+}

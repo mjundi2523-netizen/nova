@@ -6,6 +6,7 @@ import {
 const ROUTES = new Set([
   "no-match",
   "invoke-desktop",
+  "invoke-computer",
   "request-clarification",
 ]);
 
@@ -46,6 +47,7 @@ export class DesktopAgent {
     return {
       ...execution.result,
       request: compactDesktopRequest(execution.result.request),
+      computerGoal: execution.result.computerGoal ?? null,
       metadata: {
         model: this.model,
         reasoningEffort: this.reasoningEffort,
@@ -72,7 +74,10 @@ export function buildDesktopIntentPrompt({
     "Understand natural Indonesian, English, slang, indirect wording, and relevant conversational context. Do not require a fixed command phrase.",
     "You only classify intent and produce one structured request. You never execute commands, use a shell, inspect files, or answer general conversation.",
     "Return no-match for conversation, questions, coding/repository work, explanations, opinions, and any message that is not a request to operate the local PC.",
-    "Return invoke-desktop only when the user clearly asks Nova to perform a supported local desktop action.",
+    "Return invoke-desktop only when the user clearly asks Nova to perform one supported deterministic local desktop action.",
+    "Return invoke-computer when the user asks Nova to look at the screen, find or click a visible target, inspect a visible error, close a popup, or complete a multi-step computer task that requires perception and verification.",
+    "Examples for invoke-computer: 'tutup popup itu'; 'klik tombol biru di kanan atas'; 'lihat layar gue'; 'buka YouTube terus cari tutorial VLAN'; 'buka Settings lalu aktifkan Bluetooth'.",
+    "Simple commands such as buka Notepad, buka YouTube, alt-tab, ketik text, and volume turun must remain invoke-desktop.",
     "Return request-clarification with a short natural Indonesian reply when it is clearly a desktop request but a required target or value is genuinely missing.",
     "Never infer consent merely from conversation context. Never turn a hypothetical statement or question about capability into an action.",
     "Supported tool.action pairs are exactly: applications.open; browser.open_url; keyboard.type_text; keyboard.hotkey; clipboard.copy_text; clipboard.set_clipboard; clipboard.read_clipboard; windows.focus; windows.minimize; windows.maximize; windows.restore; windows.close; media.volume_up; media.volume_down; media.set_volume; media.mute; media.play_pause; media.next; media.previous; filesystem.open_folder; filesystem.open_file; filesystem.exists; filesystem.list_folder; filesystem.delete; terminal.open; system.shutdown; system.restart.",
@@ -88,7 +93,8 @@ export function buildDesktopIntentPrompt({
     "Destructive requests may still be classified because the router will require strong confirmation. Never claim they already ran.",
     "Use only the parameters required by the selected action. Set every irrelevant target, path, url, text, level, or keys field to null.",
     "Resolve 'project ini' to the active project path when a supported action requires a path.",
-    "For no-match, request must be null and reply must be empty. For request-clarification, request must be null and reply must be non-empty.",
+    "For invoke-computer, request must be null, computerGoal must preserve the user's complete goal, and reply must be empty.",
+    "For all other routes computerGoal must be null. For no-match, request must be null and reply must be empty. For request-clarification, request must be null and reply must be non-empty.",
     "Return exactly the supplied JSON schema.",
     "",
     `Active project: ${activeProject}`,
@@ -110,14 +116,30 @@ export function validateDesktopIntentResult(result) {
   if (typeof result.reply !== "string") {
     throw new TypeError("Desktop Agent result requires a reply string.");
   }
+  if (result.route === "invoke-computer") {
+    if (
+      result.request !== null ||
+      typeof result.computerGoal !== "string" ||
+      result.computerGoal.trim() === ""
+    ) {
+      throw new TypeError("Desktop Agent produced an invalid computer goal.");
+    }
+    return;
+  }
   if (result.route === "invoke-desktop") {
     if (!result.request || typeof result.request !== "object" || Array.isArray(result.request)) {
       throw new TypeError("Desktop Agent produced an invalid desktop request.");
+    }
+    if (result.computerGoal !== null && result.computerGoal !== undefined) {
+      throw new TypeError("Desktop Agent attached a computer goal to a desktop route.");
     }
     return;
   }
   if (result.request !== null) {
     throw new TypeError("Desktop Agent attached a request to a non-execution route.");
+  }
+  if (result.computerGoal !== null && result.computerGoal !== undefined) {
+    throw new TypeError("Desktop Agent attached a computer goal to a non-computer route.");
   }
   if (result.route === "no-match" && result.reply !== "") {
     throw new TypeError("Desktop Agent no-match reply must be empty.");

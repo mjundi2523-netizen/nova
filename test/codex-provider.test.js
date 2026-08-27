@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 
 import {
@@ -20,6 +22,7 @@ const catalog = {
       description: "Test model",
       default_reasoning_level: "low",
       visibility: "list",
+      input_modalities: ["text", "image"],
       supported_reasoning_levels: [
         { effort: "low" },
         { effort: "medium" },
@@ -134,4 +137,32 @@ test("Windows launch uses cmd without enabling Node shell mode", () => {
   const launch = createLaunch("codex", ["--version"], "win32");
   assert.match(launch.command, /cmd\.exe$/iu);
   assert.deepEqual(launch.args.slice(0, 4), ["/d", "/s", "/c", "codex"]);
+});
+
+test("image execution uses the official Codex --image argument without changing text execution", async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "nova-codex-image-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const imagePath = path.join(directory, "screen.png");
+  await writeFile(imagePath, Buffer.from([137, 80, 78, 71]));
+  const calls = [];
+  const runner = async (command, args) => {
+    calls.push(args);
+    if (args.includes("models")) return { code: 0, stdout: JSON.stringify(catalog), stderr: "", timedOut: false };
+    const outputIndex = args.indexOf("--output-last-message");
+    await writeFile(args[outputIndex + 1], JSON.stringify({ status: "done" }));
+    return { code: 0, stdout: JSON.stringify({ type: "turn.completed" }), stderr: "", timedOut: false };
+  };
+  const provider = new CodexProvider({ runner });
+  await provider.executeStructuredWithImages({
+    projectPath: process.cwd(),
+    model: "gpt-5.6-sol",
+    reasoningEffort: "medium",
+    sandbox: "read-only",
+    schemaPath: path.join(process.cwd(), "config", "computer-step.schema.json"),
+    prompt: "Inspect the attached image.",
+    images: [imagePath],
+  });
+  const executionArgs = calls[1];
+  assert.equal(executionArgs[executionArgs.indexOf("--image") + 1], imagePath);
+  assert.equal(executionArgs.at(-1), "-");
 });

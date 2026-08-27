@@ -104,3 +104,23 @@ test("Desktop Agent rejects malformed routing results", () => {
     permission: "safe",
   });
 });
+
+test("Desktop Agent can route visual multi-step goals without attaching a desktop request", () => {
+  const result = {
+    route: "invoke-computer",
+    reply: "",
+    request: null,
+    computerGoal: "Buka YouTube terus cari tutorial VLAN dan berhenti di hasil pencarian.",
+  };
+  assert.doesNotThrow(() => validateDesktopIntentResult(result));
+  assert.throws(() => validateDesktopIntentResult({ ...result, computerGoal: "" }));
+  const prompt = buildDesktopIntentPrompt({
+    input: result.computerGoal,
+    session,
+    activeProject: "demo",
+    activeProjectPath: "D:/project/demo",
+    websites: {},
+  });
+  assert.match(prompt, /invoke-computer/u);
+  assert.match(prompt, /Simple commands/u);
+});

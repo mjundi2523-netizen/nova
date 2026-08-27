@@ -20,6 +20,11 @@ export const desktopIntentSchemaPath = path.join(
   "config",
   "desktop-intent.schema.json",
 );
+export const computerStepSchemaPath = path.join(
+  projectRoot,
+  "config",
+  "computer-step.schema.json",
+);
 
 const MODEL_NAME_PATTERN = /^[a-zA-Z0-9._-]+$/;
 
@@ -59,7 +64,7 @@ export async function loadConfig(configPath = defaultConfigPath) {
 
   const server = config.server ?? {};
   if (server.host !== "127.0.0.1") {
-    throw new Error("Nova v0.1 server must bind to 127.0.0.1.");
+    throw new Error("Nova server must bind to 127.0.0.1.");
   }
   assertPositiveInteger(server.port, "server.port");
   if (server.port > 65535) {
@@ -67,10 +72,12 @@ export async function loadConfig(configPath = defaultConfigPath) {
   }
 
   const desktop = validateDesktopConfig(config.desktop);
+  const computer = validateComputerConfig(config.computer);
 
   await access(resultSchemaPath);
   await access(conversationSchemaPath);
   await access(desktopIntentSchemaPath);
+  await access(computerStepSchemaPath);
 
   return {
     ...config,
@@ -82,8 +89,73 @@ export async function loadConfig(configPath = defaultConfigPath) {
       command: coder.command || "codex",
     },
     desktop,
+    computer,
     server,
   };
+}
+
+function validateComputerConfig(value = {}) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError("computer must be an object.");
+  }
+  if (value.enabled !== undefined && typeof value.enabled !== "boolean") {
+    throw new TypeError("computer.enabled must be a boolean.");
+  }
+  const configuredAgent = value.agent ?? {};
+  if (!configuredAgent || typeof configuredAgent !== "object" || Array.isArray(configuredAgent)) {
+    throw new TypeError("computer.agent must be an object.");
+  }
+  const agent = {
+    model: configuredAgent.model || "gpt-5.6-terra",
+    reasoningEffort: configuredAgent.reasoningEffort || "medium",
+  };
+  assertSafeIdentifier(agent.model, "computer.agent.model");
+  assertSafeIdentifier(agent.reasoningEffort, "computer.agent.reasoningEffort");
+
+  const maxSteps = value.maxSteps ?? 25;
+  const timeoutMs = value.timeoutMs ?? 300_000;
+  const maxRepeatedActions = value.maxRepeatedActions ?? 3;
+  const actionSettleMs = value.actionSettleMs ?? 350;
+  assertPositiveInteger(maxSteps, "computer.maxSteps");
+  assertPositiveInteger(timeoutMs, "computer.timeoutMs");
+  assertPositiveInteger(maxRepeatedActions, "computer.maxRepeatedActions");
+  if (!Number.isInteger(actionSettleMs) || actionSettleMs < 0 || actionSettleMs > 5_000) {
+    throw new TypeError("computer.actionSettleMs must be an integer from 0 through 5000.");
+  }
+  if (maxSteps > 100) throw new TypeError("computer.maxSteps must be at most 100.");
+  if (timeoutMs > 30 * 60 * 1000) throw new TypeError("computer.timeoutMs must be at most 30 minutes.");
+  if (maxRepeatedActions > 10) throw new TypeError("computer.maxRepeatedActions must be at most 10.");
+
+  const configuredScreenshots = value.screenshots ?? {};
+  const runtimeDirectory = resolveProjectLocalPath(
+    configuredScreenshots.runtimeDirectory || ".nova/runtime/screens",
+    "computer.screenshots.runtimeDirectory",
+  );
+  const maxAgeMs = configuredScreenshots.maxAgeMs ?? 900_000;
+  const maxFiles = configuredScreenshots.maxFiles ?? 30;
+  assertPositiveInteger(maxAgeMs, "computer.screenshots.maxAgeMs");
+  assertPositiveInteger(maxFiles, "computer.screenshots.maxFiles");
+  if (maxFiles > 200) throw new TypeError("computer.screenshots.maxFiles must be at most 200.");
+
+  return {
+    enabled: value.enabled !== false,
+    agent,
+    maxSteps,
+    timeoutMs,
+    maxRepeatedActions,
+    actionSettleMs,
+    screenshots: { runtimeDirectory, maxAgeMs, maxFiles },
+  };
+}
+
+function resolveProjectLocalPath(configuredPath, name) {
+  assertNonEmptyString(configuredPath, name);
+  const absolutePath = path.resolve(projectRoot, configuredPath);
+  const relativePath = path.relative(projectRoot, absolutePath);
+  if (relativePath.startsWith("..") || path.isAbsolute(relativePath)) {
+    throw new TypeError(`${name} must stay inside the Nova project.`);
+  }
+  return absolutePath;
 }
 
 export function resolveProject(config, requestedProject) {

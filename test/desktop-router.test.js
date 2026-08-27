@@ -133,3 +133,53 @@ test("audit log redacts typed and clipboard contents", async (t) => {
   assert.match(contents, /clipboard\.set_clipboard length=23/u);
   assert.doesNotMatch(contents, /never-log-this-password/u);
 });
+
+test("computer audit events never include screenshot paths or visual contents", async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "nova-computer-audit-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const filePath = path.join(directory, "actions.log");
+  const log = new DesktopAuditLog({ filePath });
+  await log.writeComputer("step", {
+    taskId: "task-1",
+    step: 2,
+    action: "mouse.click",
+    outcome: "completed",
+    screenshot: "D:/secret/screen.png",
+    visibleText: "API_KEY=never-log",
+  });
+  const contents = await readFile(filePath, "utf8");
+  assert.match(contents, /COMPUTER step/u);
+  assert.doesNotMatch(contents, /screen\.png|API_KEY|never-log/u);
+});
+
+test("computer audit trace records only allowlisted context metadata", async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "nova-computer-trace-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const filePath = path.join(directory, "actions.log");
+  const log = new DesktopAuditLog({
+    filePath,
+    now: () => new Date("2026-08-21T15:15:35.123Z"),
+  });
+  await log.writeComputer("verification", {
+    taskId: "task-1",
+    step: 4,
+    action: "keyboard.hotkey",
+    outcome: "completed",
+    keys: "CTRL+W",
+    beforeProcess: "chrome",
+    beforeSurface: "browser",
+    beforeTitleHash: "abc123def456",
+    afterProcess: "chrome",
+    afterTitleHash: "def456abc123",
+    windowChanged: true,
+    screenshot: "D:/secret/screen.png",
+    visibleText: "private browser tab contents",
+  });
+  const contents = await readFile(filePath, "utf8");
+  assert.match(contents, /\[22:15:35\.123\] COMPUTER verification/u);
+  assert.match(contents, /keys=CTRL\+W/u);
+  assert.match(contents, /beforeProcess=chrome/u);
+  assert.match(contents, /beforeSurface=browser/u);
+  assert.match(contents, /windowChanged=true/u);
+  assert.doesNotMatch(contents, /screen\.png|private browser tab contents/u);
+});

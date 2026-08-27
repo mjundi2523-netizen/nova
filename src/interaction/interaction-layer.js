@@ -20,11 +20,20 @@ const WORK_INTENT = [
 ];
 
 export class InteractionLayer {
-  constructor({ core, session, desktopControl = null, desktopAgent = null }) {
+  constructor({
+    core,
+    session,
+    desktopControl = null,
+    desktopAgent = null,
+    computerController = null,
+    sessionId = null,
+  }) {
     this.core = core;
     this.session = session;
     this.desktopControl = desktopControl;
     this.desktopAgent = desktopAgent;
+    this.computerController = computerController;
+    this.sessionId = sessionId;
     this.busy = false;
   }
 
@@ -46,6 +55,15 @@ export class InteractionLayer {
       const modeCommand = parseModeCommand(input);
       if (modeCommand) {
         return this.applyModeCommand(input, modeCommand);
+      }
+
+      if (this.computerController) {
+        const pendingComputerResult = await this.computerController.handlePendingInput(
+          input,
+          this.session,
+          this.sessionId,
+        );
+        if (pendingComputerResult) return pendingComputerResult;
       }
 
       if (this.desktopControl) {
@@ -76,6 +94,14 @@ export class InteractionLayer {
               agentMetadata: desktopIntent.metadata,
             },
           );
+        }
+        if (desktopIntent?.route === "invoke-computer" && this.computerController) {
+          return this.computerController.start({
+            goal: desktopIntent.computerGoal,
+            session: this.session,
+            sessionId: this.sessionId,
+            routeMetadata: desktopIntent.metadata,
+          });
         }
         if (desktopIntent?.route === "request-clarification") {
           return this.desktopClarification(input, desktopIntent);

@@ -101,6 +101,12 @@
           <span class="desktop-activity"><i aria-hidden="true"></i><strong id="desktopAction">No actions yet</strong></span>
         </section>
 
+        <section class="hud-block computer-panel" id="computerPanel" data-state="ready">
+          <div class="hud-block-head"><span>Computer</span><small id="computerStatus">Ready</small></div>
+          <span class="desktop-activity"><i aria-hidden="true"></i><strong id="computerAction">No active task</strong></span>
+          <div class="computer-step"><span id="computerStep">Step 0 / 25</span><button class="computer-cancel" id="computerCancelButton" type="button" hidden>Cancel</button></div>
+        </section>
+
         <section class="hud-block interaction-panel">
           <div class="hud-block-head"><span>Mode</span><small>Resolved: <strong id="resolvedInteractionMode">Conversation</strong></small></div>
           <label class="interaction-mode-field"><span>Interaction</span><select id="interactionMode" aria-label="Nova interaction mode">
@@ -123,6 +129,14 @@
           <div class="compact-fields">
             <label><span>Model</span><select id="coderModel" aria-label="Coder model"></select></label>
             <label><span>Effort</span><select id="coderEffort" aria-label="Coder reasoning effort"></select></label>
+          </div>
+        </section>
+
+        <section class="hud-block agent-control" data-agent="computer">
+          <div class="hud-block-head"><span><b>03</b> Computer</span><small id="computerMode">Default</small></div>
+          <div class="compact-fields">
+            <label><span>Model</span><select id="computerModel" aria-label="Computer Agent model"></select></label>
+            <label><span>Effort</span><select id="computerEffort" aria-label="Computer Agent reasoning effort"></select></label>
           </div>
         </section>
 

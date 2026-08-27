@@ -3,8 +3,10 @@ import path from "node:path";
 import { ConversationAgent } from "./agents/conversation-agent.js";
 import { CodingAgent } from "./agents/coding-agent.js";
 import { DesktopAgent } from "./agents/desktop-agent.js";
+import { ComputerAgent } from "./agents/computer-agent.js";
 import { loadConfig, projectRoot } from "./config.js";
 import { ChatSessionManager } from "./core/chat-session-manager.js";
+import { ComputerController } from "./computer/computer-controller.js";
 import { loadLocalEnv } from "./env.js";
 import { CodexProvider } from "./providers/codex.js";
 import { createTtsRouterFromEnvironment } from "./tts/router.js";
@@ -33,12 +35,33 @@ export async function createNovaRuntime(configPath) {
         reasoningEffort: config.desktop.agent.reasoningEffort,
       })
     : null;
+  const computerAgent = config.computer.enabled
+    ? new ComputerAgent({
+        provider,
+        model: config.computer.agent.model,
+        reasoningEffort: config.computer.agent.reasoningEffort,
+      })
+    : null;
+  const computerController = computerAgent && desktopControl
+    ? new ComputerController({
+        agent: computerAgent,
+        router: desktopControl.router,
+        screen: desktopControl.tools.screen,
+        uia: desktopControl.tools.uia,
+        auditLog: desktopControl.router.auditLog,
+        maxSteps: config.computer.maxSteps,
+        timeoutMs: config.computer.timeoutMs,
+        maxRepeatedActions: config.computer.maxRepeatedActions,
+        actionSettleMs: config.computer.actionSettleMs,
+      })
+    : null;
   const sessionManager = new ChatSessionManager({
     config,
     conversationAgent,
     codingAgent,
     desktopControl,
     desktopAgent,
+    computerController,
   });
   const ttsRouter = createTtsRouterFromEnvironment();
 
@@ -54,5 +77,7 @@ export async function createNovaRuntime(configPath) {
     ttsRouter,
     desktopControl,
     desktopAgent,
+    computerAgent,
+    computerController,
   };
 }

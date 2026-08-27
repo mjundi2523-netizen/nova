@@ -43,6 +43,22 @@
     "folders": {},
     "auditLogPath": ".nova/desktop-actions.log"
   },
+  "computer": {
+    "enabled": true,
+    "agent": {
+      "model": "gpt-5.6-terra",
+      "reasoningEffort": "medium"
+    },
+    "maxSteps": 25,
+    "timeoutMs": 300000,
+    "maxRepeatedActions": 3,
+    "actionSettleMs": 450,
+    "screenshots": {
+      "runtimeDirectory": ".nova/runtime/screens",
+      "maxAgeMs": 900000,
+      "maxFiles": 30
+    }
+  },
   "server": {
     "host": "127.0.0.1",
     "port": 4310

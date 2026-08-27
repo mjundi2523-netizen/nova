@@ -16,6 +16,11 @@ const elements = {
   desktopPanel: document.querySelector("#desktopPanel"),
   desktopStatus: document.querySelector("#desktopStatus"),
   desktopAction: document.querySelector("#desktopAction"),
+  computerPanel: document.querySelector("#computerPanel"),
+  computerStatus: document.querySelector("#computerStatus"),
+  computerAction: document.querySelector("#computerAction"),
+  computerStep: document.querySelector("#computerStep"),
+  computerCancelButton: document.querySelector("#computerCancelButton"),
   activityStrip: document.querySelector("#activityStrip"),
   activityText: document.querySelector("#activityText"),
   voiceNote: document.querySelector("#voiceNote"),
@@ -37,6 +42,9 @@ const elements = {
   coderModel: document.querySelector("#coderModel"),
   coderEffort: document.querySelector("#coderEffort"),
   coderMode: document.querySelector("#coderMode"),
+  computerModel: document.querySelector("#computerModel"),
+  computerEffort: document.querySelector("#computerEffort"),
+  computerMode: document.querySelector("#computerMode"),
   overrideToggle: document.querySelector("#overrideToggle"),
   overrideFields: document.querySelector("#overrideFields"),
   overrideModel: document.querySelector("#overrideModel"),
@@ -148,7 +156,7 @@ function bindEvents() {
   elements.overrideModel.addEventListener("change", () => {
     populateEfforts(elements.overrideEffort, elements.overrideModel.value);
   });
-  for (const agent of ["nova", "coder"]) {
+  for (const agent of ["nova", "coder", "computer"]) {
     elements[`${agent}Model`].addEventListener("change", () =>
       changeAgentSettings(agent, "model"),
     );
@@ -171,6 +179,7 @@ function bindEvents() {
   });
   elements.newSessionButton.addEventListener("click", createChatSession);
   elements.deleteSessionButton.addEventListener("click", deleteChatSession);
+  elements.computerCancelButton.addEventListener("click", cancelComputerTask);
   elements.testVoiceButton.addEventListener("click", () => {
     speak(SPEECH_TEST_PHRASES.join("\n"));
   });
@@ -278,7 +287,13 @@ function activateConversation(delay = 12000) {
 
 async function submitMessage(rawText) {
   const text = rawText.trim();
-  if (!text || busy) return;
+  if (!text) return;
+  if (busy) {
+    if (/^(?:nova[,.]?\s*)?(?:stop|berhenti|batal|batalkan|cancel(?:\s+task)?)\s*[.!]?$/iu.test(text)) {
+      await cancelComputerTask();
+    }
+    return;
+  }
   busy = true;
   elements.messageInput.value = "";
   setControlsDisabled(true);
@@ -438,6 +453,7 @@ function populateAllModelControls() {
   for (const control of [
     elements.novaModel,
     elements.coderModel,
+    elements.computerModel,
     elements.overrideModel,
   ]) {
     control.replaceChildren(
@@ -465,6 +481,7 @@ function renderSession(nextSession) {
   renderChatSessionControls();
   renderSettings(session);
   renderDesktopStatus(session.desktop);
+  renderComputerStatus(session.computer);
   renderTranscript(session.conversation);
   updateStatus(session.state, session.statusMessage);
 }
@@ -490,7 +507,7 @@ function renderChatSessionControls() {
 
 function renderSettings(nextSession) {
   renderInteractionMode(nextSession);
-  for (const agent of ["nova", "coder"]) {
+  for (const agent of ["nova", "coder", "computer"]) {
     const settings = nextSession.settings[agent];
     const modelControl = elements[`${agent}Model`];
     const effortControl = elements[`${agent}Effort`];
@@ -500,6 +517,47 @@ function renderSettings(nextSession) {
   }
   if (nextSession.pendingCoderOverride) {
     elements.coderMode.textContent = "Next task override";
+  }
+}
+
+function renderComputerStatus(computer = {}) {
+  const state = computer.state || "unavailable";
+  const active = ["seeing", "acting", "verifying", "waiting-for-user", "waiting-for-confirmation", "cancelling"].includes(state);
+  elements.computerPanel.dataset.state = state;
+  elements.computerStatus.textContent = computerStateLabel(state);
+  elements.computerAction.textContent = computer.action || computer.lastAction ||
+    (state === "unavailable" ? "Disabled" : "No active task");
+  elements.computerStep.textContent = `Step ${computer.step || 0} / ${computer.maxSteps || 0}`;
+  elements.computerCancelButton.hidden = !active;
+  elements.computerCancelButton.disabled = state === "cancelling";
+}
+
+function computerStateLabel(state) {
+  return {
+    ready: "Ready",
+    seeing: "Seeing",
+    acting: "Acting",
+    verifying: "Verifying",
+    "waiting-for-user": "Waiting",
+    "waiting-for-confirmation": "Confirm",
+    cancelling: "Stopping",
+    done: "Done",
+    cancelled: "Cancelled",
+    blocked: "Blocked",
+    unavailable: "Unavailable",
+  }[state] || capitalize(state);
+}
+
+async function cancelComputerTask() {
+  try {
+    const result = await api("/api/computer/cancel", { method: "POST", body: "{}" });
+    if (result.session) {
+      session = result.session;
+      renderComputerStatus(session.computer);
+      updateStatus(session.state, session.statusMessage);
+    }
+  } catch (error) {
+    renderError(error.message);
   }
 }
 
@@ -649,7 +707,7 @@ function updateStatus(state, message) {
   elements.statusText.textContent = shortStatus(state);
   elements.activityText.textContent = message || shortStatus(state);
   elements.hudStatus.textContent = message || shortStatus(state);
-  const isBusy = ["THINKING", "CODER_WORKING", "DESKTOP_WORKING", "LISTENING", "SPEAKING"].includes(state);
+  const isBusy = ["THINKING", "CODER_WORKING", "DESKTOP_WORKING", "COMPUTER_WORKING", "LISTENING", "SPEAKING"].includes(state);
   elements.activityStrip.classList.toggle("is-busy", isBusy);
   orbController.setState(state);
 }
@@ -660,6 +718,7 @@ function shortStatus(state) {
     LISTENING: "Listening",
     THINKING: "Thinking",
     DESKTOP_WORKING: "Desktop",
+    COMPUTER_WORKING: "Computer",
     WAITING_FOR_USER: "Your call",
     CODER_WORKING: "Coder working",
     SPEAKING: "Speaking",
@@ -670,13 +729,15 @@ function shortStatus(state) {
 function setControlsDisabled(disabled) {
   elements.messageInput.disabled = disabled;
   elements.sendButton.disabled = disabled;
-  elements.talkButton.disabled = disabled || !recognition;
+  elements.talkButton.disabled = !recognition;
   elements.resetButton.disabled = disabled;
   for (const control of [
     elements.novaModel,
     elements.novaEffort,
     elements.coderModel,
     elements.coderEffort,
+    elements.computerModel,
+    elements.computerEffort,
     elements.overrideToggle,
     elements.overrideModel,
     elements.overrideEffort,
@@ -697,6 +758,7 @@ function beginStatePolling() {
       const current = await api("/api/state");
       renderInteractionMode(current);
       renderDesktopStatus(current.desktop);
+      renderComputerStatus(current.computer);
       updateStatus(current.state, current.statusMessage);
     } catch {
       // The active chat request owns error presentation.

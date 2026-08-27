@@ -4,7 +4,7 @@
   "properties": {
     "route": {
       "type": "string",
-      "enum": ["no-match", "invoke-desktop", "request-clarification"]
+      "enum": ["no-match", "invoke-desktop", "invoke-computer", "request-clarification"]
     },
     "reply": { "type": "string" },
     "request": {
@@ -46,8 +46,9 @@
         },
         { "type": "null" }
       ]
-    }
+    },
+    "computerGoal": { "type": ["string", "null"] }
   },
-  "required": ["route", "reply", "request"],
+  "required": ["route", "reply", "request", "computerGoal"],
   "additionalProperties": false
 }

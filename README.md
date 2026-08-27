@@ -1,17 +1,22 @@
 # Nova
 
-Nova v0.2 is a local, voice-first companion with coding and safe Windows desktop
+Nova v0.3 is a local, voice-first companion with coding and safe Windows desktop
 control. You talk to Nova (Conversation Agent), a dedicated Desktop Agent
 interprets requests to operate Windows, and a separate Coder (Agent 2) works in
 the configured repository through the installed Codex CLI. Local desktop
 intents are translated into validated tool requests and never into
 model-generated shell strings.
 
+For visual or multi-step tasks, a separate Computer Agent receives temporary
+screenshots and bounded Windows UI Automation context. A Computer Controller
+runs one action at a time, captures the result again, and stops only when the
+goal is verified, blocked, cancelled, or reaches a configured safety limit.
+
 Everything runs on `127.0.0.1`. The browser handles the interface, microphone,
 and audio playback; the trusted Node.js backend owns Codex, optional cloud TTS,
 and repository access.
 
-## Included in v0.2
+## Included in v0.3
 
 - Natural typed conversation through a separate read-only Nova agent.
 - Explicit `read-only` versus `modify` Coder authorization.
@@ -38,6 +43,14 @@ and repository access.
   confirmation for sensitive requests, and no destructive filesystem adapter.
 - A compact Desktop status/last-action block in the existing HUD and a redacted
   local audit log at `.nova/desktop-actions.log`.
+- Real virtual-desktop and active-window PNG capture with automatic cleanup in
+  `.nova/runtime/screens`.
+- Windows UI Automation inspection/invoke/focus/value/select tools, `SendInput`
+  mouse movement/click/scroll/drag tools, and safe system/process visibility.
+- A dedicated image-capable Computer Agent and bounded perceive â†’ act â†’
+  observe â†’ verify loop with cancellation and per-step permission gates.
+- A compact Computer HUD block showing state, step, current action, Cancel, and
+  independent model/effort settings.
 
 ## Runtime defaults
 
@@ -45,6 +58,7 @@ and repository access.
 | --- | --- | --- | --- |
 | Nova / Conversation Agent | GPT-5.6-Terra | Medium | Conversation and engineering intent translation |
 | Desktop Agent | GPT-5.6-Luna | Low | Natural-language Windows action routing |
+| Computer Agent | GPT-5.6-Terra | Medium | Visual one-step planning and verification |
 | Coder / Agent 2 | GPT-5.6-Sol | Medium | Repository engineering work |
 
 The exact model IDs and effort choices are validated against
@@ -123,9 +137,13 @@ speech recognition -> InteractionLayer -> fast local parser
                                       \-> Desktop Agent semantic fallback
                    -> validated request -> permission gate
                    -> Windows tool adapter -> local PC
+
+visual/multi-step intent -> Computer Controller -> screenshot + bounded UIA
+                         -> Computer Agent -> one validated action
+                         -> permission gate -> tool -> observe again
 ```
 
-Supported v0.2 actions:
+Supported actions include the v0.2 fast path plus:
 
 - `applications.open` for configured aliases plus applications discovered from
   Windows App Paths, Start Menu shortcuts, and `Get-StartApps`/UWP AppsFolder;
@@ -139,6 +157,12 @@ Supported v0.2 actions:
 - open Windows Terminal or PowerShell in a validated folder, without running an
   arbitrary command.
 - shut down or restart Windows only after an exact destructive confirmation.
+- `screen.capture_desktop`, `capture_active_window`, display metadata, and cursor
+  position across the Windows virtual desktop;
+- mouse absolute/relative movement, click variants, scroll, and drag through
+  Win32 `SendInput` with virtual-screen coordinate normalization;
+- bounded UI Automation inspection, semantic find/focus/invoke/set/select;
+- safe OS/resource information and process listing/details.
 
 Installed applications such as Brave, Spotify, Word, Discord, or Windows Camera
 normally need no manual alias:
@@ -162,9 +186,12 @@ User: konfirmasi matikan pc
 “Full access” does not create an arbitrary command-execution endpoint. Nova
 still routes every action through a finite schema and permission category.
 
-Mouse-coordinate and DOM browser interaction are intentionally not part of this
-milestone. Known sites open directly; multi-step webpage interaction should use
-a later DOM-based browser adapter rather than coordinate clicks.
+Known URLs and search-result URLs still use direct navigation. Existing browser
+windows are then controlled through accessibility/UIA and vision+mouse fallback,
+so Nova does not launch Chrome with a replacement `--user-data-dir` and does not
+hide the user's normal profile. A native in-browser DOM/CDP adapter is not yet
+embedded in Nova; that remains the main reliability improvement for complex web
+apps.
 
 Example:
 
@@ -174,7 +201,7 @@ Suruh coder cek package.json dan jelaskan project ini. Jangan ubah file.
 
 ## Settings
 
-The sidebar controls Nova and Coder runtime defaults for the current server
+The sidebar controls Nova, Computer, and Coder runtime defaults for the current server
 session. The **Next coder task** control applies only once and does not persist.
 Natural setting requests work too:
 
@@ -269,7 +296,7 @@ npm run bridge -- run --task examples/read-only-task.json
 - Browser speech recognition availability and quality depend on the local
   browser, OS microphone, permissions, and speech service. Nova reports those
   capabilities in the UI.
-- v0.2 deliberately has no wake word, always-listening mode, or duplex voice.
+- v0.3 deliberately has no wake word, always-listening screen capture, or duplex voice.
 
 ## Safety boundary
 
@@ -285,7 +312,27 @@ npm run bridge -- run --task examples/read-only-task.json
 - Typed text and clipboard values are never written to the audit log. Only safe
   metadata such as character length is recorded.
 - Privileged and destructive requests never run from vague approval. Destructive
-  file operations remain unavailable in v0.2 even after confirmation.
+  file operations remain unavailable even after confirmation.
+- Screenshots are task-scoped runtime artifacts, are never written to the audit
+  log or conversation memory, and are deleted after each task.
+- Computer tasks log a redacted `decision` and `verification` trace for every
+  step. It includes the exact structured action, hotkey, result, and hashed
+  before/after window identity, but never screenshot contents or window titles.
+  Follow the local trace live with:
+
+  ```powershell
+  Get-Content .nova\desktop-actions.log -Tail 80 -Wait
+  ```
+
+- A close-action guard stops `Ctrl+W`, `Alt+F4`, or `windows.close` when Nova's
+  own localhost control tab is active, unless the user explicitly asks to close
+  Nova itself. For requests with an explicit tab count, Nova also refuses to
+  send more `Ctrl+W` actions than the requested number.
+- Nova does not bypass UAC secure desktop, lock screens, credentials, protected
+  sessions, or other Windows security boundaries.
+
+See [the v0.3 verification report](./docs/computer-control-v0.3.md) for the
+tested Windows results and current limitations.
 
 See [Plan.md](./Plan.md) for Plan v2 progress and
 [IMPLEMENTATION_PROPOSAL.md](./IMPLEMENTATION_PROPOSAL.md) for the verified

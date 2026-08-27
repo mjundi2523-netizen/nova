@@ -224,3 +224,25 @@ test("chat session routes list, create, select, and delete through the manager",
     ["delete", "two"],
   ]);
 });
+
+test("localhost cancel endpoint signals the active Computer Controller loop", async (t) => {
+  const active = { state: "COMPUTER_WORKING", snapshot: () => ({ state: "COMPUTER_WORKING" }) };
+  const sessionManager = {
+    session: active,
+    async cancelComputerTask() {
+      return { cancelled: true, session: { state: "COMPUTER_WORKING", computer: { state: "cancelling" } } };
+    },
+  };
+  const server = createNovaServer({ core: {}, session: active, sessionManager });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/computer/cancel`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(result.cancelled, true);
+  assert.equal(result.session.computer.state, "cancelling");
+});
