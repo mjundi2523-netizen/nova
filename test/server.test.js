@@ -4,6 +4,7 @@ import http from "node:http";
 import test from "node:test";
 
 import { projectRoot } from "../src/config.js";
+import { BrowserBridge } from "../src/browser/browser-bridge.js";
 import { createNovaServer } from "../src/server.js";
 
 test("localhost server exposes health, bootstrap, settings, and UI", async (t) => {
@@ -80,6 +81,10 @@ test("localhost server exposes health, bootstrap, settings, and UI", async (t) =
   assert.equal(ttsClientModule.status, 200);
   assert.match(await ttsClientModule.text(), /class TTSClient/u);
 
+  const browserBridgeClient = await fetch(`${baseUrl}/browser-bridge-client.js`);
+  assert.equal(browserBridgeClient.status, 200);
+  assert.match(await browserBridgeClient.text(), /startBrowserBridgeClient/u);
+
   const ttsStatus = await fetch(`${baseUrl}/api/tts/status`).then((response) => response.json());
   assert.equal(ttsStatus.current.provider, "browser");
 
@@ -155,6 +160,89 @@ test("TTS endpoint returns cloud audio with safe provider metadata", async (t) =
   assert.equal(response.headers.get("x-nova-tts-quota-remaining"), "42");
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), new Uint8Array([82, 73, 70, 70]));
   assert.equal(calls[0].text, "Ketemu.");
+});
+
+test("browser bridge stays local-control-only and carries bounded tab commands", async (t) => {
+  const session = {
+    state: "IDLE",
+    snapshot: () => ({ state: "IDLE" }),
+    resetConversation() {},
+  };
+  const core = { async bootstrap() { return { models: [], session: session.snapshot() }; } };
+  const browserBridge = new BrowserBridge({
+    protectedOrigins: ["http://127.0.0.1:4310"],
+    createId: () => "command-1",
+    createToken: () => "safe-browser-token-1234567890",
+  });
+  const server = createNovaServer({ core, session, browserBridge });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const invalid = await fetch(`${baseUrl}/api/browser-bridge/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: "http://evil.example" },
+    body: JSON.stringify({ clientId: "nova-browser-client-1", browserFamily: "chrome", protocolVersion: 1 }),
+  });
+  assert.equal(invalid.status, 403);
+
+  const origin = `chrome-extension://${"a".repeat(32)}`;
+  const registrationResponse = await fetch(`${baseUrl}/api/browser-bridge/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: origin },
+    body: JSON.stringify({ clientId: "nova-browser-client-1", browserFamily: "chrome", protocolVersion: 1 }),
+  });
+  assert.equal(registrationResponse.status, 200);
+  assert.equal(registrationResponse.headers.get("access-control-allow-origin"), origin);
+  const registration = await registrationResponse.json();
+  const pending = browserBridge.request("list_tabs");
+  const commandResponse = await fetch(`${baseUrl}/api/browser-bridge/next`, {
+    headers: {
+      Origin: origin,
+      "X-Nova-Browser-Client": "nova-browser-client-1",
+      Authorization: `Bearer ${registration.token}`,
+    },
+  });
+  const command = await commandResponse.json();
+  assert.equal(command.action, "list_tabs");
+  const resultResponse = await fetch(`${baseUrl}/api/browser-bridge/result`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Origin: origin,
+      "X-Nova-Browser-Client": "nova-browser-client-1",
+      Authorization: `Bearer ${registration.token}`,
+    },
+    body: JSON.stringify({ commandId: command.id, ok: true, result: { tabs: [] } }),
+  });
+  assert.equal(resultResponse.status, 200);
+  assert.deepEqual(await pending, { tabs: [] });
+
+  const sameOriginPending = browserBridge.request("list_tabs");
+  const sameOriginNext = await fetch(`${baseUrl}/api/browser-bridge/next`, {
+    headers: {
+      "Sec-Fetch-Site": "same-origin",
+      "X-Nova-Browser-Client": "nova-browser-client-1",
+      Authorization: `Bearer ${registration.token}`,
+    },
+  });
+  assert.equal(sameOriginNext.status, 200);
+  const sameOriginCommand = await sameOriginNext.json();
+  browserBridge.complete({
+    clientId: "nova-browser-client-1",
+    token: registration.token,
+    commandId: sameOriginCommand.id,
+    ok: true,
+    result: { tabs: [] },
+  });
+  assert.deepEqual(await sameOriginPending, { tabs: [] });
+
+  const pageClientResponse = await fetch(`${baseUrl}/api/browser-bridge/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: baseUrl },
+    body: JSON.stringify({ clientId: "nova-browser-page-2", browserFamily: "chrome", protocolVersion: 1 }),
+  });
+  assert.equal(pageClientResponse.status, 200);
+  assert.equal(pageClientResponse.headers.get("access-control-allow-origin"), baseUrl);
 });
 
 test("browser source contains free STT and TTS implementations", async () => {

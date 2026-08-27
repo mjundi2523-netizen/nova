@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 
@@ -41,8 +42,16 @@ export class DesktopAuditLog {
     copySafeInteger(safe, details, "textLength");
     copySafeInteger(safe, details, "controlCount");
     copySafeInteger(safe, details, "durationMs");
+    copySafeInteger(safe, details, "intentMs");
+    copySafeInteger(safe, details, "agentReasoningMs");
+    copySafeInteger(safe, details, "screenCaptureMs");
+    copySafeInteger(safe, details, "visionReasoningMs");
+    copySafeInteger(safe, details, "toolMs");
+    copySafeInteger(safe, details, "verificationMs");
+    copySafeInteger(safe, details, "totalMs");
     copySafeInteger(safe, details, "closeLimit");
     copySafeInteger(safe, details, "closeActions");
+    copySafeInteger(safe, details, "limit");
     copySafeInteger(safe, details, "x");
     copySafeInteger(safe, details, "y");
     copySafeInteger(safe, details, "toX");
@@ -55,6 +64,8 @@ export class DesktopAuditLog {
     copySafeString(safe, details, "keys", 80);
     copySafeString(safe, details, "target", 80);
     copySafeString(safe, details, "host", 120);
+    copySafeString(safe, details, "hostname", 253);
+    copySafeString(safe, details, "tabId", 24);
     copySafeString(safe, details, "button", 20);
     copySafeString(safe, details, "controlType", 40);
     copySafeString(safe, details, "automationId", 80);
@@ -71,6 +82,7 @@ export class DesktopAuditLog {
     copySafeString(safe, details, "afterTitleHash", 24);
     copySafeString(safe, details, "afterFocusedControlHash", 24);
     if (typeof details.windowChanged === "boolean") safe.windowChanged = details.windowChanged;
+    if (typeof details.active === "boolean") safe.active = details.active;
     const suffix = Object.entries(safe)
       .map(([key, value]) => `${key}=${quoteAuditValue(value)}`)
       .join(" ");
@@ -107,6 +119,16 @@ export function safeAuditDetails(request) {
   if (request.tool === "clipboard") {
     return request.text === undefined ? {} : { length: request.text.length };
   }
+  if (request.tool === "browser") {
+    return {
+      ...(request.url ? { host: new URL(request.url).hostname } : {}),
+      ...(request.hostname ? { hostname: request.hostname } : {}),
+      ...(request.title ? { titleLength: request.title.length, titleHash: auditHash(request.title) } : {}),
+      ...(request.tabId ? { tabId: request.tabId } : {}),
+      ...(request.active ? { active: true } : {}),
+      ...(request.limit !== undefined ? { limit: request.limit } : {}),
+    };
+  }
   if (request.keys) return { keys: request.keys.join("+") };
   if (request.tool === "uia") {
     return {
@@ -136,6 +158,10 @@ export function safeAuditDetails(request) {
 function safePathLabel(value) {
   const normalized = String(value).replace(/[\\/]+$/u, "");
   return path.basename(normalized) || "root";
+}
+
+function auditHash(value) {
+  return createHash("sha256").update(String(value), "utf8").digest("hex").slice(0, 12);
 }
 
 function quoteAuditValue(value) {

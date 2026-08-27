@@ -90,3 +90,38 @@ test("non-desktop conversation is left for Nova's existing architecture", () => 
   assert.equal(parseDesktopIntent("Menurut lu arsitektur ini bagus nggak?", context), null);
   assert.equal(parseDesktopIntent("Buka PR ini dan jelaskan perubahannya.", context), null);
 });
+
+test("browser tab management uses the deterministic fast path", () => {
+  assert.deepEqual(parseDesktopIntent("Tutup 3 tab YouTube yang sedang terbuka di Chrome.", context), {
+    tool: "browser",
+    action: "close_tabs",
+    hostname: "youtube.com",
+    limit: 3,
+    permission: "safe",
+  });
+  assert.deepEqual(parseDesktopIntent("Tutup semua tab YouTube.", context), {
+    tool: "browser",
+    action: "close_tabs",
+    hostname: "youtube.com",
+    permission: "safe",
+  });
+  assert.deepEqual(parseDesktopIntent("Berapa tab GitHub yang terbuka?", context), {
+    tool: "browser",
+    action: "find_tabs",
+    hostname: "github.com",
+    permission: "safe",
+  });
+  assert.deepEqual(parseDesktopIntent("Pindah ke tab Gmail.", context), {
+    tool: "browser",
+    action: "activate_tab",
+    title: "Gmail",
+    match: "contains",
+    permission: "safe",
+  });
+  assert.deepEqual(parseDesktopIntent("Tutup tab ini.", context), {
+    tool: "browser",
+    action: "close_tab",
+    active: true,
+    permission: "safe",
+  });
+});

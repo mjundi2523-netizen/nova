@@ -73,6 +73,14 @@ export class ComputerController {
       planningFailures: 0,
       tabCloseLimit: requestedTabCloseLimit(goal),
       completedTabCloseActions: 0,
+      timings: {
+        intentMs: roundedTiming(routeMetadata?.durationMs),
+        agentReasoningMs: 0,
+        screenCaptureMs: 0,
+        visionReasoningMs: 0,
+        toolMs: 0,
+        verificationMs: 0,
+      },
       routeMetadata,
       session,
       abortController: new AbortController(),
@@ -88,6 +96,7 @@ export class ComputerController {
       taskId: task.id,
       goalLength: task.goal.length,
       goalHash: traceHash(task.goal),
+      intentMs: task.timings.intentMs,
     });
     return this.run(task);
   }
@@ -113,10 +122,14 @@ export class ComputerController {
       task.pending = null;
       session.clearPendingComputerTask();
       session.setState("COMPUTER_WORKING", "Confirmed computer action is running");
+      const toolStartedAt = this.now();
       const execution = await this.router.execute(pending.request, {
         confirmed: true,
         explicitIntent: true,
       });
+      task.timings.toolMs += roundedTiming(
+        execution.timings?.toolMs ?? (this.now() - toolStartedAt),
+      );
       await this.afterExecution(task, pending.request, execution, pending.expectedObservation);
       return this.run(task);
     }
@@ -167,6 +180,9 @@ export class ComputerController {
             timeoutMs: Math.max(1_000, task.deadline - this.now()),
           });
           task.planningFailures = 0;
+          const reasoningMs = roundedTiming(next.metadata?.durationMs);
+          task.timings.agentReasoningMs += reasoningMs;
+          task.timings.visionReasoningMs += reasoningMs;
         } catch (error) {
           task.planningFailures += 1;
           if (task.planningFailures > 2) {
@@ -235,6 +251,7 @@ export class ComputerController {
           action: describeDesktopAction(request, { progressive: true }),
         });
         let execution;
+        const toolStartedAt = this.now();
         try {
           execution = await this.router.execute(request, { explicitIntent: true });
         } catch (error) {
@@ -245,6 +262,9 @@ export class ComputerController {
             error: { code: error.code || "execution_error", message: error.message },
           };
         }
+        task.timings.toolMs += roundedTiming(
+          execution.timings?.toolMs ?? (this.now() - toolStartedAt),
+        );
         if (execution.status === "confirmation-required") {
           task.pending = {
             type: "confirmation",
@@ -285,6 +305,7 @@ export class ComputerController {
       task.completedTabCloseActions += 1;
     }
     const previous = task.observation;
+    const verificationStartedAt = this.now();
     this.setState(task, "verifying", {
       step: task.step,
       action: `Verifying: ${expectedObservation}`,
@@ -297,6 +318,7 @@ export class ComputerController {
       lastAction: safeAction(request, execution.status),
       lastResult: safeResult(execution),
     });
+    task.timings.verificationMs += roundedTiming(this.now() - verificationStartedAt);
     if (previous?.screenshot?.path && previous.screenshot.path !== task.observation.screenshot.path) {
       await this.screen.remove(previous.screenshot.path);
     }
@@ -351,7 +373,9 @@ export class ComputerController {
 
   async perceive(task, state, additions = {}) {
     this.setState(task, state, { step: task.step, action: state === "verifying" ? this.snapshot(task.sessionId).action : "Capturing active window" });
+    const captureStartedAt = this.now();
     const screenshot = await this.screen.execute("capture_active_window", {});
+    task.timings.screenCaptureMs += roundedTiming(this.now() - captureStartedAt);
     const [display, cursor, uia] = await Promise.all([
       this.screen.execute("get_display_info", {}),
       this.screen.execute("get_cursor_position", {}),
@@ -373,13 +397,24 @@ export class ComputerController {
     this.tasks.delete(task.sessionId);
     task.pending = null;
     task.session.clearPendingComputerTask();
-    task.session.lastComputerResult = { status, message, steps: task.step, completedAt: new Date(this.now()).toISOString() };
+    const performance = {
+      ...task.timings,
+      totalMs: roundedTiming(this.now() - task.startedAt),
+    };
+    task.session.lastComputerResult = {
+      status,
+      message,
+      steps: task.step,
+      performance,
+      completedAt: new Date(this.now()).toISOString(),
+    };
     task.session.setState("IDLE", "Ready");
     this.setState(task, status, { action: null, lastAction: this.snapshot(task.sessionId).lastAction });
     await this.auditLog?.writeComputer(status === "done" ? "task-completed" : status === "cancelled" ? "task-cancelled" : "task-blocked", {
       taskId: task.id,
       step: task.step,
       outcome: status,
+      ...performance,
     });
     return this.respond(task, message, status, agentMetadata);
   }
@@ -451,6 +486,14 @@ function safeAction(request, outcome) {
   if (request.automationId) action.automationId = request.automationId;
   if (request.text !== undefined || request.value !== undefined) action.length = (request.text ?? request.value).length;
   if (request.url) action.host = new URL(request.url).hostname;
+  if (request.hostname) action.hostname = request.hostname;
+  if (request.tabId) action.tabId = request.tabId;
+  if (request.active) action.active = true;
+  if (request.limit) action.limit = request.limit;
+  if (request.title) {
+    action.titleLength = request.title.length;
+    action.titleHash = traceHash(request.title);
+  }
   return action;
 }
 
@@ -460,6 +503,10 @@ function auditActionDetails(request) {
   if (request.keys) details.keys = request.keys.join("+");
   if (request.target) details.target = String(request.target);
   if (request.url) details.host = new URL(request.url).hostname;
+  if (request.hostname) details.hostname = request.hostname;
+  if (request.tabId) details.tabId = request.tabId;
+  if (request.active) details.active = true;
+  if (request.limit) details.limit = request.limit;
   if (request.button) details.button = request.button;
   if (request.controlType) details.controlType = request.controlType;
   if (request.automationId) details.automationId = request.automationId;
@@ -514,7 +561,7 @@ function traceHash(value) {
 }
 
 function isProtectedNovaClose(request, observation, goal) {
-  if (!isCloseRequest(request) || goalExplicitlyClosesNova(goal)) return false;
+  if (!isCloseRequest(request, observation) || goalExplicitlyClosesNova(goal)) return false;
   const activeWindow = observation?.uia?.activeWindow || {};
   const labels = [activeWindow.title, activeWindow.name];
   for (const control of observation?.uia?.controls || []) {
@@ -523,12 +570,34 @@ function isProtectedNovaClose(request, observation, goal) {
   return labels.some((label) => isNovaSurfaceLabel(label));
 }
 
-function isCloseRequest(request) {
+function isCloseRequest(request, observation) {
   if (!request) return false;
   if (request.tool === "windows" && request.action === "close") return true;
-  if (request.tool !== "keyboard" || request.action !== "hotkey" || !Array.isArray(request.keys)) return false;
-  const chord = request.keys.map((key) => String(key).toUpperCase()).join("+");
-  return chord === "CTRL+W" || chord === "ALT+F4";
+  if (request.tool === "keyboard" && request.action === "hotkey" && Array.isArray(request.keys)) {
+    const chord = request.keys.map((key) => String(key).toUpperCase()).join("+");
+    return chord === "CTRL+W" || chord === "ALT+F4";
+  }
+  if (request.tool === "uia" && request.action === "invoke") {
+    return /^(?:close|close tab|tutup)$/iu.test(String(request.name || ""));
+  }
+  if (request.tool === "mouse" && ["click", "double_click"].includes(request.action)) {
+    const point = {
+      x: request.x ?? observation?.cursor?.x,
+      y: request.y ?? observation?.cursor?.y,
+    };
+    return (observation?.uia?.controls || []).some((control) =>
+      /^(?:close|close tab|tutup)$/iu.test(String(control?.name || ""))
+      && pointInside(point, control.bounds));
+  }
+  return false;
+}
+
+function pointInside(point, bounds) {
+  if (![point?.x, point?.y, bounds?.left, bounds?.top, bounds?.width, bounds?.height].every(Number.isFinite)) {
+    return false;
+  }
+  return point.x >= bounds.left && point.x <= bounds.left + bounds.width
+    && point.y >= bounds.top && point.y <= bounds.top + bounds.height;
 }
 
 function isTabCloseShortcut(request) {
@@ -564,4 +633,8 @@ function safeResult(execution) {
     status: execution.status,
     error: execution.error ? { code: execution.error.code } : null,
   };
+}
+
+function roundedTiming(value) {
+  return Math.max(0, Math.round(Number(value || 0)));
 }

@@ -61,6 +61,9 @@ test("Computer Controller performs act, observes again, and finishes only after 
   assert.equal(executions.length, 1);
   assert.equal(session.lastComputerActions.length, 1);
   assert.ok(removed.length >= 2);
+  assert.equal(typeof session.lastComputerResult.performance.totalMs, "number");
+  assert.equal(typeof session.lastComputerResult.performance.screenCaptureMs, "number");
+  assert.equal(typeof session.lastComputerResult.performance.visionReasoningMs, "number");
 });
 
 test("Computer Controller terminates at max steps", async () => {
@@ -206,4 +209,28 @@ test("Computer Controller protects Nova when a tab-close goal has no numeric lim
   const guard = events.find((entry) => entry.event === "guard-blocked");
   assert.equal(guard.details.guard, "protect-nova-control-tab");
   assert.equal(guard.details.beforeSurface, "nova-local-ui");
+});
+
+test("Computer Controller blocks a pointer click on Nova's visible close control", async () => {
+  const events = [];
+  const { controller, session, executions } = fixture({
+    steps: [{
+      status: "act",
+      toolRequest: { tool: "mouse", action: "click", button: "left", permission: "safe" },
+      expectedObservation: "The tab closes",
+      message: "",
+      metadata: null,
+    }],
+    auditLog: { async writeComputer(event, details) { events.push({ event, details }); } },
+    uiaInspect() {
+      return {
+        activeWindow: { name: "Nova · Local coding companion - Google Chrome", process: "chrome" },
+        controls: [{ name: "Close", controlType: "Button", bounds: { left: 0, top: 0, width: 30, height: 40 } }],
+      };
+    },
+  });
+  const result = await controller.start({ goal: "Tutup popup itu", session, sessionId: "chat-1" });
+  assert.equal(result.computerResult.status, "blocked");
+  assert.equal(executions.length, 0);
+  assert.equal(events.find((entry) => entry.event === "guard-blocked").details.guard, "protect-nova-control-tab");
 });

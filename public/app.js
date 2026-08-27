@@ -6,6 +6,7 @@ import {
   splitSpeechSegments,
 } from "./speech.js";
 import { BrowserAudioPlayer, TTSClient } from "./tts-client.js";
+import { startBrowserBridgeClient } from "./browser-bridge-client.js";
 
 const elements = {
   body: document.body,
@@ -105,6 +106,7 @@ const ttsClient = new TTSClient({
   browserStop: stopBrowserSpeaking,
   onStatus: renderTtsPlaybackStatus,
 });
+startBrowserBridgeClient();
 
 await initialize();
 
@@ -299,7 +301,11 @@ async function submitMessage(rawText) {
   setControlsDisabled(true);
   appendOptimisticUserMessage(text);
   appendTypingIndicator();
-  updateStatus("THINKING", "Nova is thinking");
+  if (looksLikeDirectBrowserAction(text)) {
+    updateStatus("DESKTOP_WORKING", "Executing browser action");
+  } else {
+    updateStatus("THINKING", "Nova is thinking");
+  }
   beginStatePolling();
 
   const coderOverride = elements.overrideToggle.checked
@@ -574,8 +580,11 @@ function renderDesktopStatus(desktop = {}) {
   const state = desktop.state || "unavailable";
   elements.desktopPanel.dataset.state = state;
   elements.desktopStatus.textContent = capitalize(state);
+  const browserConnection = desktop.browser?.connected
+    ? `Browser direct · ${capitalize(desktop.browser.browserFamily || "connected")}`
+    : "Browser direct · extension offline";
   elements.desktopAction.textContent = desktop.action || desktop.lastAction ||
-    (state === "unavailable" ? "Disabled" : "No actions yet");
+    (state === "unavailable" ? "Disabled" : browserConnection);
 }
 
 function renderTranscript(conversation) {
@@ -724,6 +733,13 @@ function shortStatus(state) {
     SPEAKING: "Speaking",
     ERROR: "Error",
   }[state] || state;
+}
+
+function looksLikeDirectBrowserAction(value) {
+  const input = String(value || "")
+    .replace(/^\s*(?:hey\s+)?nova\s*[,.:;-]?\s*/iu, "")
+    .trim();
+  return /^(?:(?:tutup|tutupin|close|pindah|beralih|switch|fokus)[^\r\n]{0,80}\btab\b|(?:berapa|ada\s+berapa)[^\r\n]{0,40}\btab\b|(?:list|daftar|lihat)[^\r\n]{0,30}\btab\b|(?:reload|refresh|muat ulang|back|kembali|forward|maju)(?:\s+tab)?\b)/iu.test(input);
 }
 
 function setControlsDisabled(disabled) {

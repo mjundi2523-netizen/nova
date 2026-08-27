@@ -75,6 +75,9 @@ export function parseDesktopIntent(input, {
     return request("system", "restart", DESKTOP_PERMISSIONS.DESTRUCTIVE);
   }
 
+  const browserTabRequest = parseBrowserTabIntent(matchable, websites);
+  if (browserTabRequest) return browserTabRequest;
+
   const destructive = matchable.match(/^(?:hapus|delete)\s+(?:(?:folder|file)\s+)?(.+)$/iu);
   if (destructive) {
     return request("filesystem", "delete", DESKTOP_PERMISSIONS.DESTRUCTIVE, {
@@ -182,6 +185,57 @@ export function parseDesktopIntent(input, {
   });
 }
 
+export function parseBrowserTabIntent(input, websites = DEFAULT_WEBSITES) {
+  const value = stripEnding(stripNovaPrefix(String(input || ""))).trim();
+  if (!value) return null;
+
+  if (/^(?:(?:list|daftar|lihat)\s+(?:semua\s+)?tab|tab\s+apa\s+saja)(?:\s+(?:browser|chrome))?$/iu.test(value)) {
+    return request("browser", "list_tabs", DESKTOP_PERMISSIONS.SAFE);
+  }
+  if (/^(?:tab\s+(?:aktif|yang aktif|ini)\s+apa|(?:lihat|get|cek)\s+(?:active|tab aktif))$/iu.test(value)) {
+    return request("browser", "get_active_tab", DESKTOP_PERMISSIONS.SAFE);
+  }
+
+  const countMatch = value.match(/^(?:berapa(?:\s+jumlah)?|ada\s+berapa)\s+tab\s+(.+)$/iu);
+  if (countMatch) {
+    const selector = browserTabSelector(countMatch[1], websites);
+    return selector
+      ? request("browser", "find_tabs", DESKTOP_PERMISSIONS.SAFE, selector)
+      : null;
+  }
+
+  const activateMatch = value.match(/^(?:pindah|beralih|switch|fokus)(?:\s+ke)?\s+tab\s+(.+)$/iu);
+  if (activateMatch) {
+    const selector = browserTabSelector(activateMatch[1], websites);
+    return selector
+      ? request("browser", "activate_tab", DESKTOP_PERMISSIONS.SAFE, selector)
+      : null;
+  }
+
+  const closeMatch = value.match(/^(?:tutup|tutupin|close)\s+(?:(semua|all|\d{1,2}|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\s+)?tab(?:\s+(.+))?$/iu);
+  if (closeMatch) {
+    const count = parseSpokenCount(closeMatch[1]);
+    const selector = browserTabSelector(closeMatch[2], websites, { defaultActive: true });
+    if (!selector) return null;
+    if (closeMatch[1] && /^(?:semua|all)$/iu.test(closeMatch[1])) {
+      return request("browser", "close_tabs", DESKTOP_PERMISSIONS.SAFE, selector);
+    }
+    if (count !== null) {
+      return request("browser", "close_tabs", DESKTOP_PERMISSIONS.SAFE, { ...selector, limit: count });
+    }
+    return request("browser", "close_tab", DESKTOP_PERMISSIONS.SAFE, selector);
+  }
+
+  const navigationMatch = value.match(/^(reload|refresh|muat ulang|back|kembali|forward|maju)(?:\s+tab)?(?:\s+(ini|aktif|yang aktif))?$/iu);
+  if (navigationMatch) {
+    const action = /^(?:reload|refresh|muat ulang)$/iu.test(navigationMatch[1])
+      ? "reload"
+      : /^(?:back|kembali)$/iu.test(navigationMatch[1]) ? "back" : "forward";
+    return request("browser", action, DESKTOP_PERMISSIONS.SAFE, { active: true });
+  }
+  return null;
+}
+
 export function normalizeConfirmation(value) {
   return stripEnding(stripNovaPrefix(String(value || "")))
     .toLowerCase()
@@ -222,6 +276,44 @@ function normalizeApplicationAlias(value) {
 function normalizeWindowTarget(value) {
   const normalized = removePoliteSuffix(value).trim();
   return WINDOW_TARGET_ALIASES[normalized.toLowerCase()] || normalized;
+}
+
+function browserTabSelector(value, websites, { defaultActive = false } = {}) {
+  let target = String(value || "")
+    .replace(/\s+(?:di|pada)\s+(?:browser|chrome)$/iu, "")
+    .replace(/\s+yang\s+(?:sedang\s+)?terbuka$/iu, "")
+    .trim();
+  if (!target || /^(?:ini|aktif|yang aktif|current|current tab)$/iu.test(target)) {
+    return defaultActive ? { active: true } : null;
+  }
+  target = removePoliteSuffix(target);
+  const website = websites[target.toLowerCase()];
+  if (website) return { hostname: new URL(website).hostname.replace(/^www\./u, "") };
+  if (/^https?:\/\//iu.test(target)) return { url: new URL(target).href, match: "exact" };
+  if (/^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+$/iu.test(target)) {
+    return { hostname: target.toLowerCase().replace(/^www\./u, "") };
+  }
+  return { title: target, match: "contains" };
+}
+
+function parseSpokenCount(value) {
+  if (!value || /^(?:semua|all)$/iu.test(value)) return null;
+  if (/^\d+$/u.test(value)) {
+    const count = Number(value);
+    return count >= 1 && count <= 100 ? count : null;
+  }
+  return {
+    satu: 1,
+    dua: 2,
+    tiga: 3,
+    empat: 4,
+    lima: 5,
+    enam: 6,
+    tujuh: 7,
+    delapan: 8,
+    sembilan: 9,
+    sepuluh: 10,
+  }[value.toLowerCase()] ?? null;
 }
 
 function resolveSpokenProject(value, activeProjectPath) {

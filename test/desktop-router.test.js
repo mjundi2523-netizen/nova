@@ -55,6 +55,31 @@ test("router validates tool, action, permission, parameters, and URL scheme", ()
     level: 101,
     permission: "safe",
   }), /0 through 100/u);
+  assert.deepEqual(validateDesktopRequest({
+    tool: "browser",
+    action: "close_tabs",
+    hostname: "www.youtube.com",
+    limit: 3,
+    permission: "safe",
+  }), {
+    tool: "browser",
+    action: "close_tabs",
+    hostname: "youtube.com",
+    limit: 3,
+    permission: "safe",
+  });
+  assert.throws(() => validateDesktopRequest({
+    tool: "browser",
+    action: "close_tabs",
+    permission: "safe",
+  }), /require a hostname/u);
+  assert.throws(() => validateDesktopRequest({
+    tool: "browser",
+    action: "close_tabs",
+    hostname: "youtube.com",
+    allowProtected: true,
+    permission: "safe",
+  }), /Unsupported parameter/u);
 });
 
 test("router executes only the validated adapter action and exposes compact status", async () => {
@@ -182,4 +207,27 @@ test("computer audit trace records only allowlisted context metadata", async (t)
   assert.match(contents, /beforeSurface=browser/u);
   assert.match(contents, /windowChanged=true/u);
   assert.doesNotMatch(contents, /screen\.png|private browser tab contents/u);
+});
+
+test("browser audit keeps selectors and timings without writing tab titles", async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "nova-browser-audit-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const filePath = path.join(directory, "actions.log");
+  const log = new DesktopAuditLog({ filePath });
+  await log.write({
+    tool: "browser",
+    action: "close_tab",
+    title: "Private patient portal title",
+    match: "contains",
+    permission: "safe",
+  }, "completed", {
+    intentMs: 2,
+    durationMs: 8,
+    verificationMs: 3,
+    totalMs: 10,
+  });
+  const contents = await readFile(filePath, "utf8");
+  assert.match(contents, /browser\.close_tab titleLength=28 titleHash=[a-f0-9]{12}/u);
+  assert.match(contents, /intentMs=2 durationMs=8 verificationMs=3 totalMs=10/u);
+  assert.doesNotMatch(contents, /Private patient portal title/u);
 });

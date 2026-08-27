@@ -12,7 +12,7 @@ const config = {
   coder: { defaultModel: "gpt-5.6-sol", defaultReasoningEffort: "medium" },
 };
 
-function setup({ applicationFailure = false, desktopAgent = null } = {}) {
+function setup({ applicationFailure = false, desktopAgent = null, adapterResult = null, computerController = null } = {}) {
   const calls = [];
   const adapter = {
     async execute(action, request) {
@@ -23,7 +23,7 @@ function setup({ applicationFailure = false, desktopAgent = null } = {}) {
           statusCode: 404,
         });
       }
-      return { pid: 10 };
+      return adapterResult || { pid: 10 };
     },
   };
   const router = new DesktopToolRouter({
@@ -44,7 +44,7 @@ function setup({ applicationFailure = false, desktopAgent = null } = {}) {
   });
   const session = new NovaSession(config);
   const core = { async handleInput() { throw new Error("Desktop command reached Nova Core."); } };
-  const layer = new InteractionLayer({ core, session, desktopControl, desktopAgent });
+  const layer = new InteractionLayer({ core, session, desktopControl, desktopAgent, computerController });
   return { calls, layer, session };
 }
 
@@ -128,4 +128,33 @@ test("shutdown requires strong confirmation before the system adapter can run", 
   assert.equal(calls.length, 1);
   assert.equal(calls[0].request.tool, "system");
   assert.equal(calls[0].request.action, "shutdown");
+});
+
+test("three YouTube tabs bypass Desktop Agent and Computer Agent vision", async () => {
+  let desktopAgentCalls = 0;
+  let computerStarts = 0;
+  const { calls, layer } = setup({
+    adapterResult: {
+      closed: 3,
+      remaining: 0,
+      protectedPresent: true,
+      verified: true,
+      timings: { verificationMs: 2 },
+    },
+    desktopAgent: { async interpret() { desktopAgentCalls += 1; return null; } },
+    computerController: {
+      async handlePendingInput() { return null; },
+      async start() { computerStarts += 1; },
+    },
+  });
+  const result = await layer.handleInput({
+    text: "Tutup 3 tab YouTube yang sedang terbuka di Chrome.",
+  });
+  assert.equal(result.action, "invoke-desktop");
+  assert.equal(calls[0].request.action, "close_tabs");
+  assert.equal(calls[0].request.hostname, "youtube.com");
+  assert.equal(desktopAgentCalls, 0);
+  assert.equal(computerStarts, 0);
+  assert.equal(result.desktopResult.performance.kind, "browser-direct");
+  assert.match(result.reply, /Tiga tab youtube\.com gue tutup/u);
 });

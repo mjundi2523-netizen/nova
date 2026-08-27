@@ -41,7 +41,11 @@
       "github": "https://github.com/"
     },
     "folders": {},
-    "auditLogPath": ".nova/desktop-actions.log"
+    "auditLogPath": ".nova/desktop-actions.log",
+    "protectedBrowserOrigins": [
+      "http://127.0.0.1:4310",
+      "http://localhost:4310"
+    ]
   },
   "computer": {
     "enabled": true,

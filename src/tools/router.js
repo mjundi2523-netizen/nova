@@ -1,3 +1,5 @@
+import { performance } from "node:perf_hooks";
+
 export const DESKTOP_PERMISSIONS = Object.freeze({
   SAFE: "safe",
   WRITE: "write",
@@ -51,6 +53,15 @@ const ACTIONS = new Map([
     permission: DESKTOP_PERMISSIONS.SAFE,
     fields: { url: requiredUrl },
   }],
+  ["browser.list_tabs", safeAction()],
+  ["browser.get_active_tab", safeAction()],
+  ["browser.find_tabs", browserSelectorAction()],
+  ["browser.activate_tab", browserSelectorAction()],
+  ["browser.close_tab", browserSelectorAction()],
+  ["browser.close_tabs", browserSelectorAction({ limit: optionalTabLimit })],
+  ["browser.reload", browserSelectorAction()],
+  ["browser.back", browserSelectorAction()],
+  ["browser.forward", browserSelectorAction()],
   ["keyboard.type_text", {
     permission: DESKTOP_PERMISSIONS.SAFE,
     fields: { text: requiredText },
@@ -179,10 +190,18 @@ export class DesktopToolError extends Error {
 }
 
 export class DesktopToolRouter {
-  constructor({ adapters, auditLog, now = () => new Date() }) {
+  constructor({
+    adapters,
+    auditLog,
+    executionGuard = null,
+    now = () => new Date(),
+    clock = () => performance.now(),
+  }) {
     this.adapters = adapters;
     this.auditLog = auditLog;
+    this.executionGuard = executionGuard;
     this.now = now;
+    this.clock = clock;
     this.status = {
       state: "ready",
       action: null,
@@ -195,7 +214,12 @@ export class DesktopToolRouter {
     return { ...this.status };
   }
 
-  async execute(request, { confirmed = false, explicitIntent = true } = {}) {
+  async execute(request, {
+    confirmed = false,
+    explicitIntent = true,
+    explicitProtectedIntent = false,
+    intentMs = 0,
+  } = {}) {
     const normalized = validateDesktopRequest(request);
     const definition = ACTIONS.get(`${normalized.tool}.${normalized.action}`);
 
@@ -233,8 +257,15 @@ export class DesktopToolRouter {
       updatedAt: this.now().toISOString(),
     };
 
+    const executionStartedAt = this.clock();
     try {
-      const result = await adapter.execute(normalized.action, normalized);
+      const executionContext = { confirmed, explicitIntent, explicitProtectedIntent };
+      await this.executionGuard?.(normalized, executionContext);
+      const result = await adapter.execute(normalized.action, normalized, executionContext);
+      const toolMs = roundDuration(this.clock() - executionStartedAt);
+      const verificationMs = Number.isFinite(result?.timings?.verificationMs)
+        ? result.timings.verificationMs
+        : 0;
       const completedLabel = describeDesktopAction(normalized);
       this.status = {
         state: "ready",
@@ -242,13 +273,19 @@ export class DesktopToolRouter {
         lastAction: completedLabel,
         updatedAt: this.now().toISOString(),
       };
-      await this.auditLog?.write(normalized, "completed");
+      await this.auditLog?.write(normalized, "completed", {
+        intentMs: roundDuration(intentMs),
+        durationMs: toolMs,
+        ...(verificationMs > 0 ? { verificationMs } : {}),
+        totalMs: roundDuration(Number(intentMs || 0) + toolMs),
+      });
       return {
         ok: true,
         status: "completed",
         request: normalized,
         result: result ?? null,
         description: completedLabel,
+        timings: { toolMs, verificationMs },
       };
     } catch (error) {
       this.status = {
@@ -257,7 +294,13 @@ export class DesktopToolRouter {
         lastAction: `Failed: ${describeDesktopAction(normalized, { progressive: true })}`,
         updatedAt: this.now().toISOString(),
       };
-      await this.auditLog?.write(normalized, "failed", { code: error.code || "execution_error" });
+      const toolMs = roundDuration(this.clock() - executionStartedAt);
+      await this.auditLog?.write(normalized, "failed", {
+        code: error.code || "execution_error",
+        intentMs: roundDuration(intentMs),
+        durationMs: toolMs,
+        totalMs: roundDuration(Number(intentMs || 0) + toolMs),
+      });
       throw error;
     }
   }
@@ -322,6 +365,15 @@ export function describeDesktopAction(request, { progressive = false } = {}) {
   const verb = progressive ? {
     open: "Opening",
     open_url: "Opening",
+    list_tabs: "Listing browser tabs",
+    get_active_tab: "Reading active browser tab",
+    find_tabs: "Finding browser tabs",
+    activate_tab: "Switching browser tab",
+    close_tab: "Closing browser tab",
+    close_tabs: "Closing browser tabs",
+    reload: "Reloading browser tab",
+    back: "Going back in browser tab",
+    forward: "Going forward in browser tab",
     type_text: "Typing text",
     hotkey: "Sending shortcut",
     copy_text: "Updating clipboard",
@@ -371,6 +423,15 @@ export function describeDesktopAction(request, { progressive = false } = {}) {
   } : {
     open: "Opened",
     open_url: "Opened",
+    list_tabs: "Listed browser tabs",
+    get_active_tab: "Read active browser tab",
+    find_tabs: "Found browser tabs",
+    activate_tab: "Switched browser tab",
+    close_tab: "Closed browser tab",
+    close_tabs: "Closed browser tabs",
+    reload: "Reloaded browser tab",
+    back: "Went back in browser tab",
+    forward: "Went forward in browser tab",
     type_text: "Typed text",
     hotkey: "Sent shortcut",
     copy_text: "Updated clipboard",
@@ -424,6 +485,7 @@ export function describeDesktopAction(request, { progressive = false } = {}) {
     (request.level !== undefined ? `${request.level}%` : null) ||
     request.path || null;
   const selector = request.name || request.automationId || request.controlType ||
+    request.hostname || request.title || request.tabId ||
     (request.x !== undefined && request.y !== undefined ? `${request.x},${request.y}` : null);
   return [verb[request.action] || request.action, detail || selector].filter(Boolean).join(" ");
 }
@@ -458,6 +520,22 @@ function uiaAction(permission, extraFields = {}) {
       ...extraFields,
     },
     validate: requireUiaSelector,
+  };
+}
+
+function browserSelectorAction(extraFields = {}) {
+  return {
+    permission: DESKTOP_PERMISSIONS.SAFE,
+    fields: {
+      hostname: optionalHostname,
+      title: optionalBrowserTitle,
+      tabId: optionalTabId,
+      url: optionalUrl,
+      active: optionalActiveTab,
+      match: optionalBrowserMatch,
+      ...extraFields,
+    },
+    validate: requireBrowserSelector,
   };
 }
 
@@ -544,6 +622,57 @@ function optionalDuration(value, field) {
   return value;
 }
 
+function optionalHostname(value, field) {
+  if (value === undefined || value === null || value === "") return undefined;
+  const hostname = requiredString(value, field, 253).toLowerCase().replace(/^www\./u, "");
+  if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(hostname)) {
+    throw new DesktopToolError(`${field} must be a valid hostname.`);
+  }
+  return hostname;
+}
+
+function optionalBrowserTitle(value, field) {
+  if (value === undefined || value === null || value === "") return undefined;
+  const title = requiredString(value, field, 500);
+  if (/\p{Cc}/u.test(title)) throw new DesktopToolError(`${field} contains control characters.`);
+  return title;
+}
+
+function optionalTabId(value, field) {
+  if (value === undefined || value === null || value === "") return undefined;
+  const id = String(value);
+  if (!/^\d{1,20}$/u.test(id)) throw new DesktopToolError(`${field} must be a browser tab id.`);
+  return id;
+}
+
+function optionalUrl(value, field) {
+  if (value === undefined || value === null || value === "") return undefined;
+  return requiredUrl(value, field);
+}
+
+function optionalActiveTab(value, field) {
+  if (value === undefined || value === null) return undefined;
+  if (value !== true) throw new DesktopToolError(`${field} may only be true.`);
+  return true;
+}
+
+function optionalBrowserMatch(value, field) {
+  if (value === undefined || value === null || value === "") return undefined;
+  const mode = requiredString(value, field, 12).toLowerCase();
+  if (!["exact", "contains", "origin"].includes(mode)) {
+    throw new DesktopToolError(`${field} must be exact, contains, or origin.`);
+  }
+  return mode;
+}
+
+function optionalTabLimit(value, field) {
+  if (value === undefined || value === null) return undefined;
+  if (!Number.isInteger(value) || value < 1 || value > 100) {
+    throw new DesktopToolError(`${field} must be an integer from 1 through 100.`);
+  }
+  return value;
+}
+
 function optionalSelectorText(value, field) {
   if (value === undefined || value === null || value === "") return undefined;
   const text = requiredString(value, field, 240);
@@ -608,6 +737,15 @@ function requireUiaSelector(request) {
   }
 }
 
+function requireBrowserSelector(request) {
+  if (!request.hostname && !request.title && !request.tabId && !request.url && request.active !== true) {
+    throw new DesktopToolError("Browser tab actions require a hostname, title, tabId, URL, or active tab selector.");
+  }
+  if (request.match === "origin" && !request.url) {
+    throw new DesktopToolError("Browser origin matching requires a URL selector.");
+  }
+}
+
 function requireProcessSelector(request) {
   if ((request.id === undefined) === (request.name === undefined)) {
     throw new DesktopToolError("process.get requires exactly one of id or name.");
@@ -629,6 +767,10 @@ function requiredUrl(value, field) {
     throw new DesktopToolError("URLs containing credentials are not allowed.");
   }
   return url.href;
+}
+
+function roundDuration(value) {
+  return Math.max(0, Math.round(value * 100) / 100);
 }
 
 function requiredHotkey(value, field) {

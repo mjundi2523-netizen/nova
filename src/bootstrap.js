@@ -7,6 +7,7 @@ import { ComputerAgent } from "./agents/computer-agent.js";
 import { loadConfig, projectRoot } from "./config.js";
 import { ChatSessionManager } from "./core/chat-session-manager.js";
 import { ComputerController } from "./computer/computer-controller.js";
+import { BrowserBridge } from "./browser/browser-bridge.js";
 import { loadLocalEnv } from "./env.js";
 import { CodexProvider } from "./providers/codex.js";
 import { createTtsRouterFromEnvironment } from "./tts/router.js";
@@ -22,8 +23,11 @@ export async function createNovaRuntime(configPath) {
   });
   const codingAgent = new CodingAgent({ config, provider });
   const conversationAgent = new ConversationAgent({ provider });
+  const browserBridge = config.desktop.enabled
+    ? new BrowserBridge({ protectedOrigins: config.desktop.protectedBrowserOrigins })
+    : null;
   const desktopControl = config.desktop.enabled
-    ? createDesktopControl(config)
+    ? createDesktopControl(config, { browserBridge })
     : null;
   const desktopAgent = config.desktop.enabled
     ? new DesktopAgent({
@@ -79,5 +83,6 @@ export async function createNovaRuntime(configPath) {
     desktopAgent,
     computerAgent,
     computerController,
+    browserBridge,
   };
 }

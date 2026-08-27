@@ -71,7 +71,7 @@ export async function loadConfig(configPath = defaultConfigPath) {
     throw new TypeError("server.port must be at most 65535.");
   }
 
-  const desktop = validateDesktopConfig(config.desktop);
+  const desktop = validateDesktopConfig(config.desktop, server);
   const computer = validateComputerConfig(config.computer);
 
   await access(resultSchemaPath);
@@ -203,7 +203,7 @@ function validateAgentConfig(value, name) {
   return agent;
 }
 
-function validateDesktopConfig(value = {}) {
+function validateDesktopConfig(value = {}, server = {}) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new TypeError("desktop must be an object.");
   }
@@ -230,6 +230,10 @@ function validateDesktopConfig(value = {}) {
     ...validateWebsiteMap(value.websites),
   };
   const folders = validateStringMap(value.folders, "desktop.folders");
+  const protectedBrowserOrigins = validateProtectedBrowserOrigins(
+    value.protectedBrowserOrigins,
+    server.port,
+  );
   const configuredLogPath = value.auditLogPath || ".nova/desktop-actions.log";
   assertNonEmptyString(configuredLogPath, "desktop.auditLogPath");
   const auditLogPath = path.resolve(projectRoot, configuredLogPath);
@@ -243,8 +247,41 @@ function validateDesktopConfig(value = {}) {
     applications,
     websites,
     folders,
+    protectedBrowserOrigins,
     auditLogPath,
   };
+}
+
+function validateProtectedBrowserOrigins(value, serverPort) {
+  const configured = value ?? [
+    `http://127.0.0.1:${serverPort}`,
+    `http://localhost:${serverPort}`,
+  ];
+  if (!Array.isArray(configured) || configured.length === 0 || configured.length > 10) {
+    throw new TypeError("desktop.protectedBrowserOrigins must contain 1 through 10 origins.");
+  }
+  const origins = new Set();
+  for (const item of configured) {
+    assertNonEmptyString(item, "desktop.protectedBrowserOrigins entry");
+    let url;
+    try { url = new URL(item); } catch {
+      throw new TypeError("desktop.protectedBrowserOrigins entries must be valid origins.");
+    }
+    if (
+      url.protocol !== "http:" ||
+      !["127.0.0.1", "localhost"].includes(url.hostname) ||
+      url.port !== String(serverPort) ||
+      url.pathname !== "/" ||
+      url.search ||
+      url.hash ||
+      url.username ||
+      url.password
+    ) {
+      throw new TypeError("desktop.protectedBrowserOrigins must use the configured localhost server origin.");
+    }
+    origins.add(url.origin);
+  }
+  return [...origins];
 }
 
 function validateWebsiteMap(value = {}) {

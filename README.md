@@ -134,6 +134,8 @@ The local path is:
 
 ```text
 speech recognition -> InteractionLayer -> fast local parser
+                   -> browser tab intent -> deterministic Chrome bridge
+                                         -> list/match/exact action/verify
                                       \-> Desktop Agent semantic fallback
                    -> validated request -> permission gate
                    -> Windows tool adapter -> local PC
@@ -148,6 +150,9 @@ Supported actions include the v0.2 fast path plus:
 - `applications.open` for configured aliases plus applications discovered from
   Windows App Paths, Start Menu shortcuts, and `Get-StartApps`/UWP AppsFolder;
 - `browser.open_url` for HTTP(S) URLs and known sites;
+- `browser.list_tabs`, `get_active_tab`, `find_tabs`, `activate_tab`,
+  `close_tab`, `close_tabs`, `reload`, `back`, and `forward` through the user's
+  existing Chrome profile;
 - `keyboard.type_text` and approved `keyboard.hotkey` combinations;
 - `clipboard.copy_text`, `set_clipboard`, and `read_clipboard`;
 - `windows.focus`, `minimize`, `maximize`, `restore`, and `close`;
@@ -186,12 +191,26 @@ User: konfirmasi matikan pc
 “Full access” does not create an arbitrary command-execution endpoint. Nova
 still routes every action through a finite schema and permission category.
 
-Known URLs and search-result URLs still use direct navigation. Existing browser
-windows are then controlled through accessibility/UIA and vision+mouse fallback,
-so Nova does not launch Chrome with a replacement `--user-data-dir` and does not
-hide the user's normal profile. A native in-browser DOM/CDP adapter is not yet
-embedded in Nova; that remains the main reliability improvement for complex web
-apps.
+Known URLs use direct navigation. Deterministic tab operations use the local
+Nova Browser Bridge in the user's existing Chrome profile, so Nova never starts
+Chrome with a replacement `--user-data-dir`. The action hierarchy is native
+tool, structured browser API, DOM/UIA, keyboard, then vision+mouse fallback.
+Complex in-page DOM automation remains separate from tab management.
+
+### Connect Chrome tab control
+
+Chrome tab enumeration requires the included Manifest V3 companion extension:
+
+1. Open `chrome://extensions`.
+2. Enable **Developer mode**.
+3. Choose **Load unpacked** and select
+   `D:\project\Nova\extensions\nova-browser`.
+4. Keep Nova running on `http://127.0.0.1:4310`.
+
+Nova's localhost UI holds the authenticated poll; the extension relays only a
+fixed tab-command set to Chrome. There is no arbitrary JavaScript, DevTools, or
+shell endpoint. The Desktop HUD reports whether browser direct control is
+connected.
 
 Example:
 
@@ -309,6 +328,9 @@ npm run bridge -- run --task examples/read-only-task.json
   only through Nova's localhost chat flow.
 - Tool/action/parameter schemas determine permission; a request cannot lower its
   own permission category.
+- Browser commands select exact tab IDs and verify state by enumerating tabs
+  again. The tool layer protects `http://127.0.0.1:4310` and
+  `http://localhost:4310`; model instructions alone cannot lower this boundary.
 - Typed text and clipboard values are never written to the audit log. Only safe
   metadata such as character length is recorded.
 - Privileged and destructive requests never run from vague approval. Destructive
@@ -323,6 +345,11 @@ npm run bridge -- run --task examples/read-only-task.json
   ```powershell
   Get-Content .nova\desktop-actions.log -Tail 80 -Wait
   ```
+
+- Browser-direct responses carry internal `intentMs`, `toolMs`,
+  `verificationMs`, and `totalMs` metadata. Visual computer tasks separately
+  track screen capture, agent/vision reasoning, action, verification, and total
+  time. These timings are not shown in the normal UI.
 
 - A close-action guard stops `Ctrl+W`, `Alt+F4`, or `windows.close` when Nova's
   own localhost control tab is active, unless the user explicitly asks to close

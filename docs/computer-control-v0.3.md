@@ -36,9 +36,10 @@ official repeatable `--image <FILE>...` input, and the installed catalog reports
 | Permission boundary | A requested shutdown paused with `confirmation-required` and exact phrase `konfirmasi matikan pc`; the task was cancelled and no shutdown command ran. |
 | System/process visibility | Read Windows release, CPU/RAM/disk usage, and bounded process metadata. |
 | v0.2 fast path | Notepad launch, exact typing, Alt-Tab (active window changed), volume down/up, VS Code launch, and graceful unknown-app failure returned through `invoke-desktop`. |
+| Browser tab fast path | Enumerated three real YouTube tabs in the existing Chrome profile, closed all three with one `browser.close_tabs` action, and programmatically verified YouTube `3 → 0`, Nova `1 → 1`, and unrelated tabs `5 → 5`. Total close latency was 164.86 ms; no Computer Agent, screenshot, or `Ctrl+W` action ran. |
 | Runtime/HUD | `npm run dev` served v0.3 on `127.0.0.1:4310`; browser DOM QA verified Computer state/step, Cancel, and Terra Medium controls without redesigning the orb UI. |
 
-Automated verification: `npm run check` passed and `npm test` passed 101 tests.
+Automated verification: `npm run check` passed and `npm test` passed 121 tests.
 The audit tail contained tool/action/status metadata and typed lengths, but no
 screenshot paths or visual contents. The runtime screenshot directory was empty
 after task cleanup.

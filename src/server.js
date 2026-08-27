@@ -11,10 +11,12 @@ import { defaultConfigPath, projectRoot } from "./config.js";
 
 const publicDirectory = path.join(projectRoot, "public");
 const MAX_BODY_BYTES = 64 * 1024;
+const MAX_BROWSER_BRIDGE_BODY_BYTES = 512 * 1024;
 const MAX_TTS_TEXT_LENGTH = 4_000;
 const STATIC_FILES = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
+  ["/browser-bridge-client.js", ["browser-bridge-client.js", "text/javascript; charset=utf-8"]],
   ["/speech.js", ["speech.js", "text/javascript; charset=utf-8"]],
   ["/tts-client.js", ["tts-client.js", "text/javascript; charset=utf-8"]],
   ["/styles.css", ["styles.css", "text/css; charset=utf-8"]],
@@ -26,6 +28,7 @@ export function createNovaServer({
   session,
   sessionManager = null,
   ttsRouter = null,
+  browserBridge = null,
   staticRoot = publicDirectory,
 }) {
   return http.createServer(async (request, response) => {
@@ -34,6 +37,55 @@ export function createNovaServer({
     try {
       enforceLocalHost(request);
       const url = new URL(request.url, "http://127.0.0.1");
+
+      if (request.method === "OPTIONS" && url.pathname.startsWith("/api/browser-bridge/")) {
+        const origin = requireBrowserBridgeOrigin(request);
+        setBrowserBridgeHeaders(response, origin);
+        response.writeHead(204);
+        return response.end();
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/browser-bridge/register") {
+        requireBrowserBridge(browserBridge);
+        const origin = requireBrowserBridgeOrigin(request);
+        const body = await readJsonBody(request);
+        setBrowserBridgeHeaders(response, origin);
+        return sendJson(response, 200, browserBridge.register(body));
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/browser-bridge/next") {
+        requireBrowserBridge(browserBridge);
+        const origin = requireBrowserBridgeOrigin(request);
+        const credentials = readBridgeCredentials(request);
+        const controller = new AbortController();
+        const abort = () => controller.abort();
+        response.once("close", abort);
+        const command = await browserBridge.next(credentials, { signal: controller.signal });
+        response.removeListener("close", abort);
+        if (controller.signal.aborted || response.destroyed) return;
+        setBrowserBridgeHeaders(response, origin);
+        if (!command) {
+          response.writeHead(204, { "Cache-Control": "no-store" });
+          return response.end();
+        }
+        return sendJson(response, 200, command);
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/browser-bridge/result") {
+        requireBrowserBridge(browserBridge);
+        const origin = requireBrowserBridgeOrigin(request);
+        const credentials = readBridgeCredentials(request);
+        const body = await readJsonBody(request, MAX_BROWSER_BRIDGE_BODY_BYTES);
+        setBrowserBridgeHeaders(response, origin);
+        return sendJson(response, 200, browserBridge.complete({ ...credentials, ...body }));
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/browser-bridge/diagnostic") {
+        requireBrowserBridge(browserBridge);
+        requireBrowserBridgeOrigin(request);
+        const body = await readJsonBody(request, 4 * 1024);
+        return sendJson(response, 200, browserBridge.recordDiagnostic(body));
+      }
 
       if (request.method === "GET" && url.pathname === "/api/health") {
         return sendJson(response, 200, {
@@ -208,12 +260,60 @@ function requireSessionManager(sessionManager) {
   throw error;
 }
 
-async function readJsonBody(request) {
+function requireBrowserBridge(browserBridge) {
+  if (browserBridge) return;
+  const error = new Error("Nova Browser Bridge is unavailable.");
+  error.statusCode = 501;
+  throw error;
+}
+
+function requireBrowserBridgeOrigin(request) {
+  const origin = String(request.headers.origin || "");
+  if (/^chrome-extension:\/\/[a-p]{32}$/u.test(origin)) return origin;
+  if (!origin && String(request.headers["sec-fetch-site"] || "").toLowerCase() === "same-origin") {
+    try {
+      const requestOrigin = new URL(`http://${String(request.headers.host || "")}`);
+      const localHost = requestOrigin.hostname === "127.0.0.1" || requestOrigin.hostname === "localhost";
+      if (localHost) return requestOrigin.origin;
+    } catch { }
+  }
+  try {
+    const candidate = new URL(origin);
+    const requestHost = new URL(`http://${String(request.headers.host || "")}`);
+    const localHost = candidate.hostname === "127.0.0.1" || candidate.hostname === "localhost";
+    const samePort = candidate.port === requestHost.port;
+    if (candidate.protocol === "http:" && localHost && samePort) return candidate.origin;
+  } catch { }
+  const error = new Error("Nova Browser Bridge accepts only its extension or local Nova UI.");
+  error.statusCode = 403;
+  throw error;
+}
+
+function readBridgeCredentials(request) {
+  const clientId = String(request.headers["x-nova-browser-client"] || "");
+  const authorization = String(request.headers.authorization || "");
+  const match = authorization.match(/^Bearer\s+([A-Za-z0-9_-]{20,128})$/u);
+  if (!clientId || !match) {
+    const error = new Error("Browser bridge credentials are required.");
+    error.statusCode = 401;
+    throw error;
+  }
+  return { clientId, token: match[1] };
+}
+
+function setBrowserBridgeHeaders(response, origin) {
+  response.setHeader("Access-Control-Allow-Origin", origin);
+  response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Nova-Browser-Client");
+  response.setHeader("Vary", "Origin");
+}
+
+async function readJsonBody(request, maxBytes = MAX_BODY_BYTES) {
   const chunks = [];
   let length = 0;
   for await (const chunk of request) {
     length += chunk.length;
-    if (length > MAX_BODY_BYTES) {
+    if (length > maxBytes) {
       const error = new Error("Request body is too large.");
       error.statusCode = 413;
       throw error;

@@ -33,10 +33,14 @@ export class DesktopControl {
   }
 
   snapshot() {
-    return this.router.snapshot();
+    return {
+      ...this.router.snapshot(),
+      browser: this.tools.browser?.snapshot?.() || null,
+    };
   }
 
   async handleInput(input, session) {
+    const requestStartedAt = performance.now();
     const pendingResult = await this.handlePendingConfirmation(input, session);
     if (pendingResult) return pendingResult;
 
@@ -52,19 +56,33 @@ export class DesktopControl {
     }
     if (!desktopRequest) return null;
 
-    return this.handleRequest(desktopRequest, session, { input });
+    return this.handleRequest(desktopRequest, session, {
+      input,
+      timing: {
+        requestStartedAt,
+        intentMs: roundDuration(performance.now() - requestStartedAt),
+      },
+    });
   }
 
   async handleRequest(desktopRequest, session, {
     recordUser = true,
     input = null,
     agentMetadata = null,
+    timing = null,
   } = {}) {
     if (recordUser) session.record("user", input || "Desktop action");
     session.setResolvedInteractionMode("work");
-    session.setState("DESKTOP_WORKING", "Desktop tool is running");
+    session.setState(
+      "DESKTOP_WORKING",
+      desktopRequest.tool === "browser" ? "Executing browser action" : "Desktop tool is running",
+    );
     try {
-      const execution = await this.router.execute(desktopRequest, { explicitIntent: true });
+      const execution = await this.router.execute(desktopRequest, {
+        explicitIntent: true,
+        explicitProtectedIntent: explicitlyTargetsNova(input),
+        intentMs: timing?.intentMs ?? agentMetadata?.durationMs ?? 0,
+      });
       if (execution.status === "confirmation-required") {
         session.setPendingDesktopConfirmation({
           request: execution.request,
@@ -79,7 +97,7 @@ export class DesktopControl {
       }
       session.clearPendingDesktopConfirmation();
       session.setState("IDLE", "Ready");
-      return this.response(session, successReply(execution), execution, { agentMetadata });
+      return this.response(session, successReply(execution), execution, { agentMetadata, timing });
     } catch (error) {
       session.setState("IDLE", "Ready");
       return this.response(session, failureReply(error, desktopRequest), {
@@ -87,7 +105,7 @@ export class DesktopControl {
         status: "failed",
         request: desktopRequest,
         error: { code: error.code || "execution_error" },
-      }, { agentMetadata });
+      }, { agentMetadata, timing });
     }
   }
 
@@ -142,7 +160,8 @@ export class DesktopControl {
     }
   }
 
-  response(session, reply, execution, { agentMetadata = null } = {}) {
+  response(session, reply, execution, { agentMetadata = null, timing = null } = {}) {
+    const performanceMetadata = desktopPerformance(execution, agentMetadata, timing);
     const metadata = {
       action: "invoke-desktop",
       interaction: {
@@ -153,6 +172,7 @@ export class DesktopControl {
         status: execution.status,
         request: safeRequestMetadata(execution.request),
         error: execution.error || null,
+        performance: performanceMetadata,
       },
       nova: null,
       desktopAgent: agentMetadata,
@@ -173,6 +193,7 @@ export class DesktopControl {
         ok: execution.ok,
         status: execution.status,
         request: safeRequestMetadata(execution.request),
+        performance: performanceMetadata,
       },
       session: session.snapshot(),
     };
@@ -190,9 +211,13 @@ export function createDesktopControl(config, options = {}) {
     aliases: config.desktop.applications,
   });
   const screen = options.screen || new ScreenTool(config.computer?.screenshots || {});
+  const browser = options.browser || options.adapters?.browser || new BrowserTool({
+    bridge: options.browserBridge || null,
+    protectedOrigins: config.desktop.protectedBrowserOrigins,
+  });
   const adapters = options.adapters || {
     applications,
-    browser: new BrowserTool(),
+    browser,
     keyboard: new KeyboardTool({ input }),
     clipboard: new ClipboardTool(),
     windows: new WindowsTool(),
@@ -208,7 +233,13 @@ export function createDesktopControl(config, options = {}) {
   const auditLog = options.auditLog || new DesktopAuditLog({
     filePath: config.desktop.auditLogPath,
   });
-  const router = options.router || new DesktopToolRouter({ adapters, auditLog });
+  const router = options.router || new DesktopToolRouter({
+    adapters,
+    auditLog,
+    executionGuard: typeof browser.protectDesktopAction === "function"
+      ? (request, context) => browser.protectDesktopAction(request, context)
+      : null,
+  });
   return new DesktopControl({
     router,
     activeProjectPath: projectPath,
@@ -229,7 +260,7 @@ export function createDesktopControl(config, options = {}) {
 function successReply(execution) {
   const { request, result } = execution;
   if (request.tool === "applications") return `Oke, gue buka ${friendlyTarget(request.target)}.`;
-  if (request.tool === "browser") return `Oke, gue buka ${friendlyHost(request.url)}.`;
+  if (request.tool === "browser") return browserSuccessReply(request, result);
   if (request.tool === "keyboard" && request.action === "type_text") return "Udah gue ketik.";
   if (request.tool === "keyboard") return "Oke.";
   if (request.tool === "clipboard" && request.action === "read_clipboard") {
@@ -270,6 +301,16 @@ function failureReply(error, request) {
   if (error.code === "window_not_found") return "Gue nggak nemu window itu.";
   if (error.code === "window_focus_denied") return "Windows belum ngasih izin buat memindahkan fokus ke window itu.";
   if (error.code === "path_not_found") return "Path itu nggak ketemu.";
+  if (error.code === "browser_bridge_unavailable") {
+    return "Nova Browser Bridge belum terhubung ke Chrome. Load extension lokal di folder extensions/nova-browser, lalu coba lagi.";
+  }
+  if (error.code === "protected_browser_origin") {
+    return "Gue nggak menjalankan aksi itu karena tab kontrol Nova dilindungi.";
+  }
+  if (error.code === "browser_tab_not_found") return "Gue nggak nemu tab browser yang cocok.";
+  if (error.code === "browser_verification_failed") {
+    return "Aksi browser berhenti karena hasilnya nggak bisa diverifikasi dengan aman.";
+  }
   if (error.code === "action_unavailable" && request.permission === "destructive") {
     return "Gue tetap nggak hapus apa pun. Operasi delete memang sengaja belum tersedia di Desktop Control.";
   }
@@ -286,6 +327,11 @@ function safeRequestMetadata(request) {
   if (request.keys) safe.keys = [...request.keys];
   if (request.level !== undefined) safe.level = request.level;
   if (request.url) safe.host = friendlyHost(request.url);
+  if (request.hostname) safe.hostname = request.hostname;
+  if (request.title) safe.titleLength = request.title.length;
+  if (request.tabId) safe.tabId = request.tabId;
+  if (request.active) safe.active = true;
+  if (request.limit) safe.limit = request.limit;
   if (request.path) safe.path = request.path;
   if (request.text !== undefined) safe.length = request.text.length;
   return safe;
@@ -302,3 +348,58 @@ function friendlyTarget(value) {
 function friendlyHost(value) {
   return new URL(value).hostname.replace(/^www\./u, "");
 }
+
+function browserSuccessReply(request, result) {
+  if (request.action === "open_url") return `Oke, gue buka ${friendlyHost(request.url)}.`;
+  if (request.action === "list_tabs") return `Ada ${result.count} tab yang terbuka.`;
+  if (request.action === "get_active_tab") {
+    return result.tab ? `Tab yang aktif: ${result.tab.title || friendlyHost(result.tab.url)}.` : "Nggak ada tab browser yang aktif.";
+  }
+  if (request.action === "find_tabs") {
+    return `Ada ${result.count} tab ${friendlyBrowserTarget(request)} yang terbuka.`;
+  }
+  if (request.action === "activate_tab") return `Oke, gue pindah ke tab ${friendlyBrowserTarget(request)}.`;
+  if (request.action === "close_tab" || request.action === "close_tabs") {
+    return `Udah. ${spokenCount(result.closed)} tab ${friendlyBrowserTarget(request)} gue tutup.`;
+  }
+  if (request.action === "reload") return "Oke, tab-nya sudah gue reload.";
+  if (request.action === "back") return "Oke, tab-nya sudah kembali satu halaman.";
+  if (request.action === "forward") return "Oke, tab-nya sudah maju satu halaman.";
+  return "Oke, aksi browser-nya selesai.";
+}
+
+function friendlyBrowserTarget(request) {
+  if (request.hostname) return request.hostname.replace(/^www\./u, "");
+  if (request.title) return request.title;
+  if (request.url) return friendlyHost(request.url);
+  return request.active ? "aktif" : "browser";
+}
+
+function spokenCount(value) {
+  return ["Nol", "Satu", "Dua", "Tiga", "Empat", "Lima", "Enam", "Tujuh", "Delapan", "Sembilan", "Sepuluh"][value] || String(value);
+}
+
+function explicitlyTargetsNova(value) {
+  return /(?:tutup|tutupin|close|stop|hentikan)[^\r\n]{0,40}(?:nova|localhost(?::4310)?|127\.0\.0\.1(?::4310)?)/iu.test(String(value || ""));
+}
+
+function desktopPerformance(execution, agentMetadata, timing) {
+  const intentMs = roundDuration(timing?.intentMs ?? agentMetadata?.durationMs ?? 0);
+  const toolMs = roundDuration(execution.timings?.toolMs ?? 0);
+  const verificationMs = roundDuration(execution.timings?.verificationMs ?? 0);
+  const measuredTotal = timing?.requestStartedAt === undefined
+    ? intentMs + toolMs
+    : performance.now() - timing.requestStartedAt;
+  return {
+    kind: execution.request?.tool === "browser" ? "browser-direct" : "desktop-direct",
+    intentMs,
+    toolMs,
+    verificationMs,
+    totalMs: roundDuration(measuredTotal),
+  };
+}
+
+function roundDuration(value) {
+  return Math.max(0, Math.round(Number(value || 0) * 100) / 100);
+}
+import { performance } from "node:perf_hooks";

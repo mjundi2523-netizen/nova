@@ -9,11 +9,15 @@
           "type": "object",
           "properties": {
             "tool": { "type": "string", "enum": ["applications", "browser", "keyboard", "clipboard", "windows", "filesystem", "terminal", "media", "system", "screen", "mouse", "uia", "process"] },
-            "action": { "type": "string", "enum": ["open", "open_url", "type_text", "hotkey", "copy_text", "set_clipboard", "read_clipboard", "focus", "minimize", "maximize", "restore", "close", "volume_up", "volume_down", "set_volume", "mute", "play_pause", "next", "previous", "open_folder", "open_file", "exists", "list_folder", "delete", "shutdown", "restart", "get_info", "get_resource_usage", "list", "get", "get_position", "move_absolute", "move_relative", "click", "double_click", "right_click", "middle_click", "scroll", "drag", "inspect_active_window", "find", "invoke", "set_value", "select"] },
+            "action": { "type": "string", "enum": ["open", "open_url", "list_tabs", "get_active_tab", "find_tabs", "activate_tab", "close_tab", "close_tabs", "reload", "back", "forward", "type_text", "hotkey", "copy_text", "set_clipboard", "read_clipboard", "focus", "minimize", "maximize", "restore", "close", "volume_up", "volume_down", "set_volume", "mute", "play_pause", "next", "previous", "open_folder", "open_file", "exists", "list_folder", "delete", "shutdown", "restart", "get_info", "get_resource_usage", "list", "get", "get_position", "move_absolute", "move_relative", "click", "double_click", "right_click", "middle_click", "scroll", "drag", "inspect_active_window", "find", "invoke", "set_value", "select"] },
             "permission": { "type": "string", "enum": ["safe", "write", "privileged", "destructive"] },
             "target": { "type": ["string", "null"] },
             "path": { "type": ["string", "null"] },
             "url": { "type": ["string", "null"] },
+            "hostname": { "type": ["string", "null"] },
+            "title": { "type": ["string", "null"] },
+            "tabId": { "type": ["string", "null"] },
+            "active": { "type": ["boolean", "null"] },
             "text": { "type": ["string", "null"] },
             "keys": { "anyOf": [{ "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 4 }, { "type": "null" }] },
             "level": { "type": ["integer", "null"] },
@@ -35,7 +39,7 @@
             "id": { "type": ["integer", "null"] },
             "limit": { "type": ["integer", "null"] }
           },
-          "required": ["tool", "action", "permission", "target", "path", "url", "text", "keys", "level", "x", "y", "dx", "dy", "toX", "toY", "button", "delta", "durationMs", "name", "automationId", "controlType", "match", "maxResults", "value", "id", "limit"],
+          "required": ["tool", "action", "permission", "target", "path", "url", "hostname", "title", "tabId", "active", "text", "keys", "level", "x", "y", "dx", "dy", "toX", "toY", "button", "delta", "durationMs", "name", "automationId", "controlType", "match", "maxResults", "value", "id", "limit"],
           "additionalProperties": false
         },
         { "type": "null" }
