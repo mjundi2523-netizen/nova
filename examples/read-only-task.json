@@ -1,0 +1,5 @@
+{
+  "project": "lapaktrack-app",
+  "authorization": "read-only",
+  "instruction": "Inspect the repository at a high level. Report the primary framework and the main application entry points. Do not modify any files."
+}

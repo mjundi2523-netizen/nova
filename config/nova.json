@@ -1,0 +1,50 @@
+{
+  "activeProject": "lapaktrack-app",
+  "projects": {
+    "lapaktrack-app": "D:/project/LapakTrackApp"
+  },
+  "nova": {
+    "provider": "codex",
+    "defaultModel": "gpt-5.6-terra",
+    "defaultReasoningEffort": "medium"
+  },
+  "coder": {
+    "provider": "codex",
+    "command": "codex",
+    "defaultModel": "gpt-5.6-sol",
+    "defaultReasoningEffort": "medium",
+    "timeoutMs": 600000,
+    "maxOutputBytes": 10485760
+  },
+  "desktop": {
+    "enabled": true,
+    "agent": {
+      "model": "gpt-5.6-luna",
+      "reasoningEffort": "low"
+    },
+    "applications": {
+      "notepad": ["notepad.exe"],
+      "chrome": [
+        "C:/Program Files/Google/Chrome/Application/chrome.exe",
+        "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
+        "chrome.exe"
+      ],
+      "vscode": [
+        "%LOCALAPPDATA%/Programs/Microsoft VS Code/Code.exe",
+        "C:/Program Files/Microsoft VS Code/Code.exe",
+        "Code.exe"
+      ]
+    },
+    "websites": {
+      "youtube": "https://www.youtube.com/",
+      "tiktok": "https://www.tiktok.com/",
+      "github": "https://github.com/"
+    },
+    "folders": {},
+    "auditLogPath": ".nova/desktop-actions.log"
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 4310
+  }
+}

@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="Nova, a calm local voice-first coding companion powered by your installed Codex CLI." />
+    <meta name="theme-color" content="#020714" />
+    <title>Nova · Local coding companion</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body data-state="THINKING">
+    <a class="skip-link" href="#messageInput">Skip to Nova input</a>
+
+    <div class="space-field" aria-hidden="true">
+      <span class="space-wash space-wash-one"></span>
+      <span class="space-wash space-wash-two"></span>
+      <span class="space-grain"></span>
+    </div>
+
+    <main class="nova-shell">
+      <header class="minimal-header">
+        <a class="wordmark" href="/" aria-label="Nova home">
+          <span class="wordmark-node" aria-hidden="true"></span>
+          <span>NOVA</span>
+        </a>
+        <div class="status-pill" id="statusPill" data-state="THINKING">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="statusText">Connecting</span>
+        </div>
+      </header>
+
+      <section class="orb-stage" id="orbStage" aria-label="Nova neural constellation">
+        <div class="orb-depth" aria-hidden="true">
+          <span class="orb-aura"></span>
+          <span class="orb-ring orb-ring-one"></span>
+          <span class="orb-ring orb-ring-two"></span>
+          <canvas id="novaOrb"></canvas>
+        </div>
+        <div class="orb-identity">
+          <strong>NOVA</strong>
+          <span class="activity-strip" id="activityStrip">
+            <span class="activity-wave" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span id="activityText">Ready for your instruction</span>
+          </span>
+        </div>
+      </section>
+
+      <section class="conversation-layer" id="conversationLayer" aria-label="Nova conversation">
+        <nav class="chat-session-bar" aria-label="Chat sessions">
+          <span class="session-live" aria-hidden="true"></span>
+          <label class="sr-only" for="chatSessionSelect">Current chat session</label>
+          <select id="chatSessionSelect" aria-label="Current chat session">
+            <option>Chat 1</option>
+          </select>
+          <button class="session-action new-session-button" id="newSessionButton" type="button" aria-label="Create new chat session"><span aria-hidden="true">＋</span> New</button>
+          <button class="session-action delete-session-button" id="deleteSessionButton" type="button" aria-label="Delete current chat session" title="Delete current chat"><span aria-hidden="true">×</span></button>
+        </nav>
+        <div class="transcript" id="transcript" aria-live="polite">
+          <article class="message nova-message intro-message">
+            <div class="message-label">Nova</div>
+            <div class="message-body"><p>Siap. Mau ngobrol dulu, atau suruh Coder cek project?</p></div>
+          </article>
+        </div>
+        <form class="composer" id="composer">
+          <button class="talk-button" id="talkButton" type="button" aria-label="Talk to Nova">
+            <span class="mic-icon" aria-hidden="true"></span>
+            <span id="talkLabel" class="sr-only">Talk</span>
+          </button>
+          <label for="messageInput" class="sr-only">Message Nova</label>
+          <textarea id="messageInput" rows="1" maxlength="5000" placeholder="Ask Nova…"></textarea>
+          <button class="icon-button replay-button" id="replayButton" type="button" title="Replay last Nova reply" aria-label="Replay last Nova reply">↻</button>
+          <button class="send-button" id="sendButton" type="submit" aria-label="Send to Nova">
+            <span>Send</span><i aria-hidden="true">↗</i>
+          </button>
+        </form>
+      </section>
+    </main>
+
+    <div class="hud-edge" id="hudEdge" aria-hidden="true"></div>
+    <button class="hud-handle" id="hudHandle" type="button" aria-controls="runtimeHud" aria-expanded="false" aria-label="Show runtime controls">
+      <span aria-hidden="true"></span><small>controls</small>
+    </button>
+
+    <aside class="runtime-hud" id="runtimeHud" aria-label="Agent settings" aria-hidden="true">
+      <div class="hud-sheen" aria-hidden="true"></div>
+      <header class="hud-header">
+        <div><span class="eyebrow">Runtime control</span><strong>Mission state</strong></div>
+        <button class="hud-close" id="hudCloseButton" type="button" aria-label="Hide runtime controls">↓</button>
+      </header>
+
+      <div class="hud-grid">
+        <section class="hud-block project-block">
+          <span class="hud-label">Active project</span>
+          <strong class="project-name" id="activeProject">Connecting…</strong>
+          <span class="project-boundary">local workspace boundary</span>
+        </section>
+
+        <section class="hud-block desktop-panel" id="desktopPanel" data-state="ready">
+          <div class="hud-block-head"><span>Desktop</span><small id="desktopStatus">Ready</small></div>
+          <span class="desktop-activity"><i aria-hidden="true"></i><strong id="desktopAction">No actions yet</strong></span>
+        </section>
+
+        <section class="hud-block interaction-panel">
+          <div class="hud-block-head"><span>Mode</span><small>Resolved: <strong id="resolvedInteractionMode">Conversation</strong></small></div>
+          <label class="interaction-mode-field"><span>Interaction</span><select id="interactionMode" aria-label="Nova interaction mode">
+            <option value="auto">Auto</option>
+            <option value="conversation">Conversation</option>
+            <option value="work">Work</option>
+          </select></label>
+        </section>
+
+        <section class="hud-block agent-control" data-agent="nova">
+          <div class="hud-block-head"><span><b>01</b> Nova</span><small id="novaMode">Default</small></div>
+          <div class="compact-fields">
+            <label><span>Model</span><select id="novaModel" aria-label="Nova model"></select></label>
+            <label><span>Effort</span><select id="novaEffort" aria-label="Nova reasoning effort"></select></label>
+          </div>
+        </section>
+
+        <section class="hud-block agent-control" data-agent="coder">
+          <div class="hud-block-head"><span><b>02</b> Coder</span><small id="coderMode">Default</small></div>
+          <div class="compact-fields">
+            <label><span>Model</span><select id="coderModel" aria-label="Coder model"></select></label>
+            <label><span>Effort</span><select id="coderEffort" aria-label="Coder reasoning effort"></select></label>
+          </div>
+        </section>
+
+        <section class="hud-block override-panel" id="overridePanel">
+          <label class="toggle-row">
+            <span><strong>Task override</strong><small>next Coder run only</small></span>
+            <input id="overrideToggle" type="checkbox" /><i aria-hidden="true"></i>
+          </label>
+          <div class="override-fields" id="overrideFields" hidden>
+            <select id="overrideModel" aria-label="Next task model"></select>
+            <select id="overrideEffort" aria-label="Next task effort"></select>
+          </div>
+        </section>
+
+        <section class="hud-block voice-panel" id="voicePanel">
+          <div class="voice-panel-title">
+            <span class="hud-label">Voice</span>
+            <span class="provider-live"><i aria-hidden="true"></i><strong id="currentVoiceProvider">Browser</strong><small id="currentVoiceStatus">Local fallback</small></span>
+          </div>
+          <label class="voice-provider-field"><span>Primary</span><select id="voiceProvider" aria-label="Preferred TTS provider">
+            <option value="auto">Auto · Cartesia first</option>
+            <option value="cartesia">Cartesia</option>
+            <option value="elevenlabs">ElevenLabs</option>
+            <option value="browser">Browser</option>
+          </select></label>
+          <div class="provider-voice"><span>Cartesia voice</span><strong id="cartesiaVoice">Checking…</strong><small id="cartesiaVoiceMeta">Runtime config</small></div>
+          <div class="provider-voice"><span>ElevenLabs voice</span><strong id="elevenlabsVoice">Checking…</strong><small id="elevenlabsVoiceMeta">Runtime config</small></div>
+          <label class="voice-provider-field browser-voice-field"><span>Browser voice</span><select id="voiceSelect" aria-label="Nova browser TTS voice"><option>Loading voices…</option></select></label>
+        </section>
+      </div>
+
+      <footer class="hud-footer">
+        <div class="runtime-readout">
+          <span class="live-indicator" aria-hidden="true"></span>
+          <span id="hudStatus">Runtime connected</span>
+          <span class="voice-note" id="voiceNote">Voice check pending</span>
+        </div>
+        <div class="session-tools">
+          <button class="text-button" id="testVoiceButton" type="button">Test voice</button>
+          <label class="speak-toggle" title="Read Nova replies aloud">
+            <input id="speakToggle" type="checkbox" checked /><span>Voice reply</span>
+          </label>
+          <button class="text-button" id="resetButton" type="button">Reset session</button>
+        </div>
+        <span class="safety-note">localhost · destructive actions require confirmation</span>
+      </footer>
+    </aside>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

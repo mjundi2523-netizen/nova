@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string",
+      "enum": ["respond", "invoke-coder", "update-settings", "request-clarification"]
+    },
+    "reply": { "type": "string" },
+    "codingTask": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "authorization": {
+              "type": "string",
+              "enum": ["read-only", "modify"]
+            },
+            "instruction": { "type": "string" },
+            "model": { "type": ["string", "null"] },
+            "reasoningEffort": { "type": ["string", "null"] }
+          },
+          "required": ["authorization", "instruction", "model", "reasoningEffort"],
+          "additionalProperties": false
+        },
+        { "type": "null" }
+      ]
+    },
+    "settingsChange": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "agent": {
+              "type": "string",
+              "enum": ["nova", "coder"]
+            },
+            "model": { "type": ["string", "null"] },
+            "reasoningEffort": { "type": ["string", "null"] },
+            "scope": {
+              "type": "string",
+              "enum": ["session-default", "next-task", "reset"]
+            }
+          },
+          "required": ["agent", "model", "reasoningEffort", "scope"],
+          "additionalProperties": false
+        },
+        { "type": "null" }
+      ]
+    }
+  },
+  "required": ["action", "reply", "codingTask", "settingsChange"],
+  "additionalProperties": false
+}

@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": ["completed", "blocked", "failed"]
+    },
+    "taskType": {
+      "type": "string",
+      "enum": ["investigation", "implementation"]
+    },
+    "summary": {
+      "type": "string"
+    },
+    "details": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "filesChanged": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "tests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "command": { "type": "string" },
+          "result": { "type": "string" }
+        },
+        "required": ["command", "result"],
+        "additionalProperties": false
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "needsUserDecision": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "status",
+    "taskType",
+    "summary",
+    "details",
+    "filesChanged",
+    "tests",
+    "warnings",
+    "needsUserDecision"
+  ],
+  "additionalProperties": false
+}

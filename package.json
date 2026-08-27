@@ -1,0 +1,19 @@
+{
+  "name": "nova",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Local voice-first coding and Windows desktop companion powered by an installed Codex CLI.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node src/server.js",
+    "bridge": "node src/app.js",
+    "desktop": "node examples/desktop-command.js",
+    "models": "node src/app.js models",
+    "test": "node --test",
+    "check": "node --check src/app.js && node --check src/server.js && node --check src/bootstrap.js && node --check src/config.js && node --check src/core/nova.js && node --check src/core/session.js && node --check src/core/chat-session-manager.js && node --check src/interaction/interaction-layer.js && node --check src/agents/conversation-agent.js && node --check src/agents/desktop-agent.js && node --check src/agents/coding-agent.js && node --check src/providers/codex.js && node --check src/env.js && node --check src/tts/provider.js && node --check src/tts/cartesia-provider.js && node --check src/tts/elevenlabs-provider.js && node --check src/tts/browser-fallback.js && node --check src/tts/router.js && node --check src/tools/applications.js && node --check src/tools/audit-log.js && node --check src/tools/browser.js && node --check src/tools/clipboard.js && node --check src/tools/desktop-control.js && node --check src/tools/filesystem.js && node --check src/tools/intent.js && node --check src/tools/keyboard.js && node --check src/tools/media.js && node --check src/tools/router.js && node --check src/tools/system.js && node --check src/tools/terminal.js && node --check src/tools/windows-native.js && node --check src/tools/windows.js && node --check public/speech.js && node --check public/tts-client.js && node --check public/app.js && node --check examples/desktop-command.js && node --check examples/tts-browser-fixture.js"
+  }
+}

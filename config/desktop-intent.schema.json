@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "route": {
+      "type": "string",
+      "enum": ["no-match", "invoke-desktop", "request-clarification"]
+    },
+    "reply": { "type": "string" },
+    "request": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "type": "string",
+              "enum": ["applications", "browser", "keyboard", "clipboard", "windows", "filesystem", "terminal", "media", "system"]
+            },
+            "action": {
+              "type": "string",
+              "enum": ["open", "open_url", "type_text", "hotkey", "copy_text", "set_clipboard", "read_clipboard", "focus", "minimize", "maximize", "restore", "close", "volume_up", "volume_down", "set_volume", "mute", "play_pause", "next", "previous", "open_folder", "open_file", "exists", "list_folder", "delete", "shutdown", "restart"]
+            },
+            "permission": {
+              "type": "string",
+              "enum": ["safe", "write", "privileged", "destructive"]
+            },
+            "target": { "type": ["string", "null"] },
+            "path": { "type": ["string", "null"] },
+            "url": { "type": ["string", "null"] },
+            "text": { "type": ["string", "null"] },
+            "level": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
+            "keys": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "minItems": 1,
+                  "maxItems": 4
+                },
+                { "type": "null" }
+              ]
+            }
+          },
+          "required": ["tool", "action", "permission", "target", "path", "url", "text", "level", "keys"],
+          "additionalProperties": false
+        },
+        { "type": "null" }
+      ]
+    }
+  },
+  "required": ["route", "reply", "request"],
+  "additionalProperties": false
+}
